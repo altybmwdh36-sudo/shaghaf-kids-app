@@ -382,9 +382,8 @@ class _VideoAdminState extends State<_VideoAdmin> {
       final categoryName = topics.containsKey(selectedName) ? selectedName : 'بحث مخصص';
       final terms = topics[selectedName] ?? selectedName;
 
-      // Search YouTube through the secured Supabase Edge Function. Results are
-      // always saved as pending candidates and never shown to subscribers until
-      // an administrator has reviewed and published them.
+      // YouTube candidates are imported through the secured Edge Function.
+      // They remain pending until an administrator reviews and publishes them.
       try {
         final response = await Supabase.instance.client.functions.invoke(
           'youtube-search',
@@ -397,7 +396,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
             if (raw is! Map) continue;
             final item = Map<String, dynamic>.from(raw);
             final id = _cleanText(item['videoId'], 20);
-            if (!RegExp(r'^[A-Za-z0-9_-]{11}
+            if (!RegExp('^[A-Za-z0-9_-]{11}
         final uri = Uri.https('commons.wikimedia.org', '/w/api.php', {
           'action': 'query', 'format': 'json', 'generator': 'search',
           'gsrsearch': 'filetype:video $terms', 'gsrnamespace': '6',
@@ -823,23 +822,20 @@ class _SettingsAdminState extends State<_SettingsAdmin> {
             final videoTitle = _cleanText(item['title'], 180);
             final videoDescription = [
               _cleanText(item['description'], 1000),
-              'القناة: ${_cleanText(item['channelTitle'], 160)}',
-              'تاريخ النشر: ${_cleanText(item['publishedAt'], 40)}',
-              'الصورة المصغرة: ${_cleanText(item['thumbnail'], 500)}',
+              'القناة: ' + _cleanText(item['channelTitle'], 160),
+              'تاريخ النشر: ' + _cleanText(item['publishedAt'], 40),
               'المصدر: YouTube Data API',
             ].where((v) => v.trim().isNotEmpty).join('\\n\\n');
             if (await _saveSearchCandidate(
               title: videoTitle,
               description: videoDescription,
               categoryName: categoryName,
-              url: 'https://www.youtube.com/watch?v=$id',
+              url: 'https://www.youtube.com/watch?v=' + id,
               source: 'YouTube Data API',
               languageName: 'العربية',
             )) imported++;
           }
         } else {
-          // The repository Edge Function may import candidates itself and
-          // return counters rather than a videos array.
           imported += (payload['imported_count'] as num?)?.toInt() ?? 0;
           checked += (payload['found_count'] as num?)?.toInt() ?? 0;
         }
