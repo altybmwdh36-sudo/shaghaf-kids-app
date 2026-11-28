@@ -81,6 +81,40 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
 
   bool isYouTubeSearch = false;
+  bool showSavedOnly = false;
+  final Set<String> savedVideoUrls = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSavedVideos();
+  }
+
+  Future<void> _restoreSavedVideos() async {
+    final prefs = await SharedPreferences.getInstance();
+    final values = prefs.getStringList('shaghaf_saved_video_urls') ?? <String>[];
+    if (!mounted) return;
+    setState(() => savedVideoUrls.addAll(values));
+  }
+
+  Future<void> _toggleSavedVideo(ShaghafVideo video) async {
+    final url = video.videoUrl.trim();
+    if (url.isEmpty) return;
+    setState(() {
+      if (savedVideoUrls.contains(url)) {
+        savedVideoUrls.remove(url);
+      } else {
+        savedVideoUrls.add(url);
+      }
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('shaghaf_saved_video_urls', savedVideoUrls.toList());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(savedVideoUrls.contains(url) ? 'تم حفظ الفيديو في المحفوظات' : 'تمت إزالة الفيديو من المحفوظات'),
+      duration: const Duration(seconds: 2),
+    ));
+  }
 
   Future<void> searchYouTube(String searchTerm) async {
     final term = searchTerm.trim();
@@ -279,6 +313,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final q = query.trim().toLowerCase();
     if (isYouTubeSearch) return allVideos;
     return allVideos.where((video) {
+      if (showSavedOnly && !savedVideoUrls.contains(video.videoUrl)) return false;
       final text = '${video.title} ${video.description} ${video.category} ${video.sourceName}'.toLowerCase();
       return q.isEmpty || text.contains(q);
     }).toList();
@@ -311,6 +346,11 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                 Text(connected ? 'فيديوهات ومقترحات عبر الإنترنت' : 'اكتشف فيديوهات شغف عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
                 if (loadingRemote) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
                 if (connectionMessage != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(connectionMessage!, style: const TextStyle(color: Colors.orange, fontSize: 12))),
+                const SizedBox(height: 12),
+                Wrap(spacing: 8, children: [
+                  ChoiceChip(label: const Text('كل الفيديوهات'), selected: !showSavedOnly, onSelected: (_) => setState(() => showSavedOnly = false)),
+                  ChoiceChip(label: Text('المحفوظات (${savedVideoUrls.length})'), selected: showSavedOnly, onSelected: (_) => setState(() => showSavedOnly = true)),
+                ]),
                 const SizedBox(height: 14),
                 TextField(
                   controller: searchController,
@@ -366,7 +406,11 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                             const SizedBox(height: 7),
                             Text('${video.sourceName}  •  ${video.category}', style: const TextStyle(color: _green, fontSize: 11)),
                           ])),
-                          const Icon(Icons.more_vert),
+                          IconButton(
+                            tooltip: savedVideoUrls.contains(video.videoUrl) ? 'إزالة من المحفوظات' : 'حفظ الفيديو',
+                            onPressed: () => _toggleSavedVideo(video),
+                            icon: Icon(savedVideoUrls.contains(video.videoUrl) ? Icons.bookmark : Icons.bookmark_border, color: _green, size: 28),
+                          ),
                         ]),
                       ),
                     ]),
@@ -384,7 +428,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               ),
             )),
           if (videos.isEmpty)
-            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(isYouTubeSearch ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة حالياً. ابحث في YouTube من مربع البحث أعلاه.'))),
+            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isYouTubeSearch ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة حالياً. ابحث في YouTube من مربع البحث أعلاه.')))),
           const SliverToBoxAdapter(child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 22),
             child: Text('تُعرض المقترحات المباشرة من YouTube للاختبار. قد لا تكفي بيانات العنوان والوصف للحكم على ملاءمة كل فيديو؛ راجع المحتوى قبل اعتماده للأطفال.',
