@@ -37,6 +37,13 @@ jobs:
         run: sed -i '/<application/i\\    <uses-permission android:name="android.permission.INTERNET" />' android/app/src/main/AndroidManifest.xml
       - name: Get dependencies
         run: flutter pub get
+      - name: Generate Shaghaf launcher icon
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core
+          python3 -m pip install --user pillow
+          python3 tool/generate_launcher_icon.py
+          dart run flutter_launcher_icons
       - name: Apply Android Gradle compatibility fixes
         run: |
           python3 - <<'PY'
