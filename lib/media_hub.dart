@@ -183,7 +183,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             .range(offset, offset + _pageSize - 1);
       }
 
-      final items = rows.map<ShaghafVideo>((row) {
+      final libraryItems = rows.map<ShaghafVideo>((row) {
         final data = Map<String, dynamic>.from(row);
         final videoUrl = (data['video_url'] ?? '').toString().trim();
         final youtubeId = YoutubePlayer.convertUrlToId(videoUrl);
@@ -204,14 +204,57 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               '${video.title} ${video.description} ${video.category}'
                   .toLowerCase().contains(query.trim().toLowerCase()))).toList();
 
+      // The home screen should not remain empty just because the editorial
+      // database has no published rows yet. Use a single bounded YouTube
+      // discovery request as a temporary live-feed fallback.
+      var items = libraryItems;
+      var feedError = false;
+      if (items.isEmpty && query.trim().isEmpty && !loadMore) {
+        try {
+          final response = await client.functions.invoke(
+            'youtube-search',
+            body: {
+              'q': 'تعليم العلوم والفضاء والاختراعات للأطفال',
+              'category': 'مقترحات شغف',
+              'maxResults': 10,
+            },
+          );
+          final payload = response.data;
+          if (payload is Map && payload['success'] == true && payload['videos'] is List) {
+            items = (payload['videos'] as List).map<ShaghafVideo>((item) {
+              final data = Map<String, dynamic>.from(item as Map);
+              final id = (data['videoId'] ?? '').toString().trim();
+              final url = (data['url'] ?? data['watchUrl'] ??
+                  (id.isEmpty ? '' : 'https://www.youtube.com/watch?v=$id')).toString();
+              return ShaghafVideo(
+                title: (data['title'] ?? '').toString(),
+                description: (data['description'] ?? '').toString(),
+                category: (data['category'] ?? 'مقترحات').toString(),
+                thumbnail: (data['thumbnail'] ??
+                    (id.isEmpty ? '' : 'https://img.youtube.com/vi/$id/hqdefault.jpg')).toString(),
+                videoUrl: url,
+                sourceName: (data['channelTitle'] ?? 'YouTube').toString(),
+              );
+            }).where((video) => video.title.isNotEmpty && video.youtubeId != null).toList();
+          } else {
+            feedError = true;
+          }
+        } catch (_) {
+          feedError = true;
+        }
+      }
+
       if (mounted) {
         setState(() {
           remoteVideos = loadMore ? [...remoteVideos, ...items] : items;
           hasMoreRemote = rows.length == _pageSize;
-          connected = true;
+          connected = !feedError;
           if (remoteVideos.isEmpty) {
-            connectionMessage =
-                'اتصل خادم شغف بنجاح، لكن لا توجد فيديوهات منشورة بعد. أضف فيديوهات من لوحة المدير ثم اعتمدها للنشر.';
+            connectionMessage = feedError
+                ? 'تعذّر تحميل المقترحات المباشرة. تأكد من نشر دالة youtube-search في Supabase.'
+                : 'لا توجد فيديوهات منشورة أو مقترحات متاحة حالياً. جرّب البحث المباشر.';
+          } else if (libraryItems.isEmpty) {
+            connectionMessage = 'مقترحات مباشرة من YouTube • افحص ملاءمة الفيديو قبل المشاهدة.';
           }
         });
       }
@@ -265,7 +308,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('اكتشف وشاهد', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 5),
-                Text(connected ? 'متصل بالإنترنت • مكتبة شغف المحدّثة' : 'فيديوهات منشورة عبر الإنترنت • تتحدث تلقائياً عند توفر الاتصال', style: const TextStyle(color: Colors.black54)),
+                Text(connected ? 'فيديوهات ومقترحات عبر الإنترنت' : 'اكتشف فيديوهات شغف عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
                 if (loadingRemote) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
                 if (connectionMessage != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(connectionMessage!, style: const TextStyle(color: Colors.orange, fontSize: 12))),
                 const SizedBox(height: 14),
@@ -344,7 +387,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(isYouTubeSearch ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة حالياً. ابحث في YouTube من مربع البحث أعلاه.'))),
           const SliverToBoxAdapter(child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 22),
-            child: Text('تُحدّث مكتبة الفيديوهات من خادم شغف، ولا يظهر فيها إلا المحتوى الذي اعتمده المشرفون بعد مراجعة المصدر واللغة وملاءمة العمر.',
+            child: Text('تُعرض المقترحات المباشرة من YouTube للاختبار. قد لا تكفي بيانات العنوان والوصف للحكم على ملاءمة كل فيديو؛ راجع المحتوى قبل اعتماده للأطفال.',
               textAlign: TextAlign.center, style: TextStyle(color: Colors.black54, fontSize: 12, height: 1.5)),
           )),
         ],
