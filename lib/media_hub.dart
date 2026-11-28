@@ -9,7 +9,7 @@ import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'backend.dart';
 
-const _green = Color(0xFF0B5B46);
+const _green = Color(0xFF1746B5);
 
 class MediaHubScreen extends StatefulWidget {
   const MediaHubScreen({super.key, this.initialQuery = ''});
@@ -357,7 +357,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                       Padding(
                         padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const CircleAvatar(backgroundColor: Color(0xFFE1F0E8), child: Icon(Icons.rocket_launch, color: _green)),
+                          const CircleAvatar(backgroundColor: Color(0xFFFFF0C2), child: Icon(Icons.rocket_launch, color: _green)),
                           const SizedBox(width: 11),
                           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(video.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
@@ -507,7 +507,7 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 18),
               child: Column(children: [
-                VideoProgressIndicator(player, allowScrubbing: true, colors: const VideoProgressColors(playedColor: Color(0xFF66D6A8), bufferedColor: Colors.white38, backgroundColor: Colors.white24)),
+                VideoProgressIndicator(player, allowScrubbing: true, colors: const VideoProgressColors(playedColor: Color(0xFFFFB52E), bufferedColor: Colors.white38, backgroundColor: Colors.white24)),
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   IconButton(onPressed: () => player.seekTo(player.value.position - const Duration(seconds: 10)), icon: const Icon(Icons.replay_10, color: Colors.white)),
                   ValueListenableBuilder<VideoPlayerValue>(valueListenable: player, builder: (context, value, _) => IconButton.filled(onPressed: () => value.isPlaying ? player.pause() : player.play(), icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow))),
@@ -595,7 +595,7 @@ class _AudioLibraryScreenState extends State<AudioLibraryScreen> {
           return Card(
             child: ListTile(
               leading: CircleAvatar(
-                backgroundColor: const Color(0xFFE1F0E8),
+                backgroundColor: const Color(0xFFFFF0C2),
                 child: Icon(active ? Icons.graphic_eq : Icons.headphones, color: _green),
               ),
               title: Text(lesson['title']!, style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -751,7 +751,7 @@ class _NotesLibraryScreenState extends State<NotesLibraryScreen> {
                         return Card(
                           child: ListTile(
                             leading: const CircleAvatar(
-                              backgroundColor: Color(0xFFE1F0E8),
+                              backgroundColor: Color(0xFFFFF0C2),
                               child: Icon(Icons.edit_note, color: _green),
                             ),
                             title: Text(note['title'] ?? ''),
