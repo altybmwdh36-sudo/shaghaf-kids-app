@@ -6,6 +6,8 @@ import 'device_guard.dart';
 import 'backend.dart';
 import 'media_hub.dart';
 import 'admin_console.dart';
+import 'member_settings.dart';
+import 'experience_hub.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -87,6 +89,12 @@ class _ShaghafAppState extends State<ShaghafApp> {
     if (mounted) setState(() => name = memberName.trim());
   }
 
+  Future<void> _rename(String memberName) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('shaghaf_member_name', memberName.trim());
+    if (mounted) setState(() => name = memberName.trim());
+  }
+
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('shaghaf_member_name');
@@ -105,8 +113,8 @@ class _ShaghafAppState extends State<ShaghafApp> {
     title: 'شَغَف',
     theme: ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0B5B46)),
-      scaffoldBackgroundColor: const Color(0xFFF5F8F6),
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1746B5), primary: const Color(0xFF1746B5), secondary: const Color(0xFFFFB52E)),
+      scaffoldBackgroundColor: const Color(0xFFF5F7FF),
       textTheme: const TextTheme(
         bodyLarge: TextStyle(fontSize: 17, height: 1.45),
         bodyMedium: TextStyle(fontSize: 16, height: 1.4),
@@ -116,23 +124,23 @@ class _ShaghafAppState extends State<ShaghafApp> {
         labelLarge: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF0B3B2E), foregroundColor: Colors.white,
+        backgroundColor: Color(0xFF102B72), foregroundColor: Colors.white,
         centerTitle: false, toolbarHeight: 76,
         titleTextStyle: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.2)),
       navigationBarTheme: NavigationBarThemeData(
         height: 76, backgroundColor: Colors.white,
-        indicatorColor: const Color(0xFFDCEFE6),
+        indicatorColor: const Color(0xFFFFE6A1),
         labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
           fontSize: 14, fontWeight: states.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w600,
-          color: states.contains(WidgetState.selected) ? const Color(0xFF0B5B46) : const Color(0xFF68756F))),
+          color: states.contains(WidgetState.selected) ? const Color(0xFF1746B5) : const Color(0xFF68738C))),
         iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
-          size: 26, color: states.contains(WidgetState.selected) ? const Color(0xFF0B5B46) : const Color(0xFF68756F))),
+          size: 26, color: states.contains(WidgetState.selected) ? const Color(0xFF1746B5) : const Color(0xFF68756F))),
     ),
     ),
     home: loading
       ? const Scaffold(body: Center(child: CircularProgressIndicator()))
       : name == null ? LoginScreen(onLogin: _login)
-      : HomeScreen(memberName: name!, onLogout: _logout),
+      : HomeScreen(memberName: name!, onLogout: _logout, onNameChanged: _rename),
   );
 }
 
@@ -189,13 +197,13 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Container(width: 112, height: 112,
               decoration: BoxDecoration(shape: BoxShape.circle,
-                gradient: const LinearGradient(colors: [Color(0xFF0B3B2E), Color(0xFF168568)]),
-                boxShadow: [BoxShadow(color: const Color(0xFF0B5B46).withValues(alpha: .22), blurRadius: 22, offset: const Offset(0, 8))],
+                gradient: const LinearGradient(colors: [Color(0xFF102B72), Color(0xFF168568)]),
+                boxShadow: [BoxShadow(color: const Color(0xFF1746B5).withValues(alpha: .22), blurRadius: 22, offset: const Offset(0, 8))],
                 border: Border.all(color: const Color(0xFFD6B66B), width: 2)),
               child: const Icon(Icons.auto_stories_rounded, size: 58, color: Colors.white)),
             const SizedBox(height: 16),
             const Text('✦ شَغَف ✦', textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900, letterSpacing: 2, color: Color(0xFF0B5B46))),
+              style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900, letterSpacing: 2, color: Color(0xFF1746B5))),
             const SizedBox(height: 5),
             const Text('المعرفة تبدأ بشغف', textAlign: TextAlign.center,
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Color(0xFFB18A3B))),
@@ -229,9 +237,10 @@ class ShaghafItem {
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.memberName, required this.onLogout});
+  const HomeScreen({super.key, required this.memberName, required this.onLogout, required this.onNameChanged});
   final String memberName;
   final Future<void> Function() onLogout;
+  final Future<void> Function(String) onNameChanged;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -268,8 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final categoryOk = category == 'الكل' || item.category == category;
     final searchOk = query.trim().isEmpty || item.title.contains(query.trim()) ||
       item.description.contains(query.trim()) || item.category.contains(query.trim());
-    final tabOk = tab == 0 || (tab == 1 && favorites.contains(item.title)) ||
-      (tab == 2 && history.contains(item.title));
+    final tabOk = tab == 0;
     return categoryOk && searchOk && tabOk;
   }).toList();
 
@@ -286,8 +294,8 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
               child: Row(children: [
                 CircleAvatar(
-                  backgroundColor: const Color(0xFFE2F0E9),
-                  child: Icon(item.icon, color: const Color(0xFF0B5B46)),
+                  backgroundColor: const Color(0xFFFFF0C2),
+                  child: Icon(item.icon, color: const Color(0xFF1746B5)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(child: Text(item.title,
@@ -348,9 +356,9 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         flexibleSpace: Container(decoration: const BoxDecoration(
           gradient: LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft,
-            colors: [Color(0xFF082F25), Color(0xFF0B5B46), Color(0xFF14775D)]))),
+            colors: [Color(0xFF10245C), Color(0xFF1746B5), Color(0xFF294DA8)]))),
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('✦ شَغَف ✦', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: Color(0xFFFFE3A1))),
+          const Text('✦ شَغَف ✦', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: Color(0xFFFFD166))),
           Text('أهلاً ${widget.memberName}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white70)),
         ]),
         actions: [
@@ -361,14 +369,20 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.logout_rounded)),
         ],
       ),
-      body: tab == 3 ? MediaHubScreen(initialQuery: query) : Column(children: [
+      body: tab == 1 ? MediaHubScreen(initialQuery: query)
+        : tab == 2 ? const ShaghafLabScreen()
+        : tab == 3 ? const DailyChallengeScreen()
+        : tab == 4 ? ShaghafProgressScreen(favorites: favorites, history: history)
+        : tab == 5 ? MemberSettingsScreen(memberName: widget.memberName,
+            onNameChanged: widget.onNameChanged, onLogout: widget.onLogout)
+        : Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(14,14,14,8),
-          child: TextField(onSubmitted: (v) { if (v.trim().isNotEmpty) setState(() => tab = 3); }, onChanged: (v) => setState(() => query = v),
+          child: TextField(onSubmitted: (v) { if (v.trim().isNotEmpty) setState(() => tab = 1); }, onChanged: (v) => setState(() => query = v),
             decoration: InputDecoration(hintText: 'ابحث عن موضوع أو معرفة...',
               prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none)))),
-        if (query.trim().isNotEmpty) Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 8), child: Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => setState(() => tab = 3), icon: const Icon(Icons.travel_explore), label: const Text('ابحث في مكتبة الفيديوهات المتصلة بالإنترنت')))),
+        if (query.trim().isNotEmpty) Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 8), child: Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => setState(() => tab = 3), icon: const Icon(Icons.travel_explore), label: const Text('اكتشف الفيديوهات على الإنترنت')))),
         SizedBox(height: 48, child: ListView(scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           children: categories.map((c) => Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -383,9 +397,9 @@ class _HomeScreenState extends State<HomeScreen> {
               return Card(elevation: 1.5, margin: const EdgeInsets.only(bottom: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                 child: ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                  leading: CircleAvatar(backgroundColor: const Color(0xFFE2F0E9),
-                    child: Icon(item.icon, color: const Color(0xFF0B5B46))),
-                  title: Text(item.title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF173D31))),
+                  leading: CircleAvatar(backgroundColor: const Color(0xFFFFF0C2),
+                    child: Icon(item.icon, color: const Color(0xFF1746B5))),
+                  title: Text(item.title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF142A5E))),
                   subtitle: Padding(padding: const EdgeInsets.only(top: 7),
                     child: Text(item.category + ' • ' + item.description,
                       style: const TextStyle(fontSize: 15, height: 1.45))),
@@ -399,10 +413,12 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomNavigationBar: NavigationBar(labelBehavior: NavigationDestinationLabelBehavior.alwaysShow, selectedIndex: tab,
         onDestinationSelected: (v) => setState(() => tab = v),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
-          NavigationDestination(icon: Icon(Icons.favorite_border), label: 'المفضلة'),
-          NavigationDestination(icon: Icon(Icons.history), label: 'السجل'),
-          NavigationDestination(icon: Icon(Icons.play_circle_outline), label: 'الوسائط'),
+          NavigationDestination(icon: Icon(Icons.home_rounded), label: 'الرئيسية'),
+          NavigationDestination(icon: Icon(Icons.explore_rounded), label: 'اكتشف'),
+          NavigationDestination(icon: Icon(Icons.science_rounded), label: 'المختبر'),
+          NavigationDestination(icon: Icon(Icons.bolt_rounded), label: 'تحدي اليوم'),
+          NavigationDestination(icon: Icon(Icons.emoji_events_rounded), label: 'إنجازاتي'),
+          NavigationDestination(icon: Icon(Icons.settings_rounded), label: 'الإعدادات'),
         ]),
     ),
   );
