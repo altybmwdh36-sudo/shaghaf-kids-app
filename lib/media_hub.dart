@@ -80,9 +80,64 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     super.dispose();
   }
 
+  bool isYouTubeSearch = false;
+
   Future<void> searchYouTube(String searchTerm) async {
-    query = searchTerm.trim();
-    await refreshOnlineVideos();
+    final term = searchTerm.trim();
+    if (term.isEmpty || loadingRemote) return;
+    setState(() {
+      query = term;
+      loadingRemote = true;
+      isYouTubeSearch = true;
+      connectionMessage = null;
+      remoteVideos = [];
+    });
+    try {
+      if (!shaghafBackendReady && shaghafBackendConfigured) {
+        await initializeShaghafBackend();
+      }
+      if (!shaghafBackendReady) {
+        throw StateError('Shaghaf backend is not ready');
+      }
+      final response = await Supabase.instance.client.functions.invoke(
+        'youtube-search',
+        body: {'q': term, 'category': 'عام', 'maxResults': 10},
+      );
+      final payload = response.data;
+      if (payload is! Map || payload['success'] != true || payload['videos'] is! List) {
+        throw StateError('YouTube search returned an unexpected response');
+      }
+      final found = (payload['videos'] as List).map<ShaghafVideo>((item) {
+        final data = Map<String, dynamic>.from(item as Map);
+        final id = (data['videoId'] ?? '').toString().trim();
+        final url = (data['url'] ?? data['watchUrl'] ?? data['videoUrl'] ??
+          data['embedUrl'] ?? (id.isEmpty ? '' : 'https://www.youtube.com/watch?v=$id')).toString();
+        return ShaghafVideo(
+          title: (data['title'] ?? '').toString(),
+          description: (data['description'] ?? '').toString(),
+          category: (data['category'] ?? 'نتائج YouTube').toString(),
+          thumbnail: (data['thumbnail'] ?? (id.isEmpty ? '' : 'https://img.youtube.com/vi/$id/hqdefault.jpg')).toString(),
+          videoUrl: url,
+          sourceName: (data['channelTitle'] ?? 'YouTube').toString(),
+        );
+      }).where((v) => v.title.isNotEmpty && v.youtubeId != null).toList();
+      if (mounted) {
+        setState(() {
+          remoteVideos = found;
+          connected = true;
+          connectionMessage = found.isEmpty ? 'لم يعثر YouTube على نتائج لهذا البحث. جرّب عبارة أخرى.' : 'نتائج البحث من YouTube • راجع المحتوى قبل اعتماده للنشر.';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          connected = false;
+          connectionMessage = 'تعذّر البحث في YouTube: ${e is FunctionException ? e.details : e.runtimeType}';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => loadingRemote = false);
+    }
   }
 
   Future<void> refreshOnlineVideos({bool loadMore = false}) async {
@@ -179,6 +234,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
 
   List<ShaghafVideo> get filteredVideos {
     final q = query.trim().toLowerCase();
+    if (isYouTubeSearch) return allVideos;
     return allVideos.where((video) {
       final text = '${video.title} ${video.description} ${video.category} ${video.sourceName}'.toLowerCase();
       return q.isEmpty || text.contains(q);
@@ -219,7 +275,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                   onSubmitted: (value) => searchYouTube(value),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: 'ابحث في فيديوهات شغف المعتمدة...', prefixIcon: const Icon(Icons.search),
+                    hintText: 'ابحث مباشرة في YouTube...' , prefixIcon: const Icon(Icons.search),
                     suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => searchYouTube(searchController.text)),
                     filled: true, fillColor: Colors.white,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
@@ -285,7 +341,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               ),
             )),
           if (videos.isEmpty)
-            const SliverFillRemaining(hasScrollBody: false, child: Center(child: Text('لا توجد فيديوهات منشورة مطابقة حالياً. اسحب للتحديث أو جرّب البحث لاحقاً.'))),
+            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(isYouTubeSearch ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة حالياً. ابحث في YouTube من مربع البحث أعلاه.'))),
           const SliverToBoxAdapter(child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 22),
             child: Text('تُحدّث مكتبة الفيديوهات من خادم شغف، ولا يظهر فيها إلا المحتوى الذي اعتمده المشرفون بعد مراجعة المصدر واللغة وملاءمة العمر.',
