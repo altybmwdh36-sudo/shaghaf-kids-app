@@ -51,6 +51,18 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   bool connected = false;
   String? connectionMessage;
   Timer? _connectionRetryTimer;
+  final Set<String> _recentFeedUrls = <String>{};
+  int _feedTopicIndex = 0;
+  static const List<String> _freshTopics = <String>[
+    'علوم وفضاء واكتشافات مبسطة للأطفال',
+    'اختراعات وتجارب علمية آمنة للأطفال',
+    'تعلم مهارات جديدة واللغة العربية للأطفال',
+    'قصص ملهمة عن العلماء والناجحين للأطفال',
+    'الطبيعة والحيوانات والبيئة للأطفال',
+    'رياضيات وذكاء وألغاز تعليمية للأطفال',
+    'تاريخ وحضارات ومعالم العالم للأطفال',
+    'فن ورسم وإبداع وأشغال يدوية للأطفال',
+  ];
 
   @override
   void initState() {
@@ -59,6 +71,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     query = widget.initialQuery;
     searchController.text = query;
     _restoreSavedVideos();
+    _restoreFeedHistory();
     refreshOnlineVideos();
     // Retry the online library periodically so a connection restored after
     // opening the screen is picked up without requiring an app restart.
@@ -86,6 +99,58 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   bool showSavedOnly = false;
   final Set<String> savedVideoUrls = <String>{};
   final List<ShaghafVideo> savedVideos = <ShaghafVideo>[];
+
+  Future<void> _restoreFeedHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    _recentFeedUrls
+      ..clear()
+      ..addAll(prefs.getStringList('shaghaf_recent_feed_urls') ?? <String>[]);
+    _feedTopicIndex = prefs.getInt('shaghaf_feed_topic_index') ?? 0;
+  }
+
+  Future<void> _rememberFeedVideo(String url) async {
+    final value = url.trim();
+    if (value.isEmpty) return;
+    _recentFeedUrls
+      ..remove(value)
+      ..add(value);
+    while (_recentFeedUrls.length > 80) {
+      _recentFeedUrls.remove(_recentFeedUrls.first);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('shaghaf_recent_feed_urls', _recentFeedUrls.toList());
+  }
+
+  Future<List<ShaghafVideo>> _fetchFreshSuggestions(SupabaseClient client) async {
+    final topic = _freshTopics[_feedTopicIndex % _freshTopics.length];
+    _feedTopicIndex = (_feedTopicIndex + 1) % _freshTopics.length;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('shaghaf_feed_topic_index', _feedTopicIndex);
+    final response = await client.functions.invoke(
+      'youtube-search',
+      body: {'q': topic, 'category': 'اكتشافات شغف', 'maxResults': 10},
+    );
+    final payload = response.data;
+    if (payload is! Map || payload['success'] != true || payload['videos'] is! List) {
+      return <ShaghafVideo>[];
+    }
+    return (payload['videos'] as List).map<ShaghafVideo>((item) {
+      final data = Map<String, dynamic>.from(item as Map);
+      final id = (data['videoId'] ?? '').toString().trim();
+      final url = (data['url'] ?? data['watchUrl'] ??
+          (id.isEmpty ? '' : 'https://www.youtube.com/watch?v=$id')).toString();
+      return ShaghafVideo(
+        title: (data['title'] ?? '').toString(),
+        description: (data['description'] ?? '').toString(),
+        category: (data['category'] ?? 'متنوع').toString(),
+        thumbnail: (data['thumbnail'] ??
+            (id.isEmpty ? '' : 'https://img.youtube.com/vi/$id/hqdefault.jpg')).toString(),
+        videoUrl: url,
+        sourceName: (data['channelTitle'] ?? 'YouTube').toString(),
+      );
+    }).where((video) => video.title.isNotEmpty &&
+        video.youtubeId != null && !_recentFeedUrls.contains(video.videoUrl)).toList();
+  }
 
   Future<void> _restoreSavedVideos() async {
     final prefs = await SharedPreferences.getInstance();
@@ -228,6 +293,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         throw StateError('Shaghaf backend is not ready');
       }
 
+      await _restoreFeedHistory();
       final client = Supabase.instance.client;
       final offset = loadMore ? remoteVideos.length : 0;
       List<dynamic> rows;
@@ -271,43 +337,17 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               '${video.title} ${video.description} ${video.category}'
                   .toLowerCase().contains(query.trim().toLowerCase()))).toList();
 
-      // The home screen should not remain empty just because the editorial
-      // database has no published rows yet. Use a single bounded YouTube
-      // discovery request as a temporary live-feed fallback.
-      var items = libraryItems;
+      // Rotate educational discovery topics on every fresh feed load.
+      // Recently opened videos are temporarily excluded from the home feed.
+      var items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
       var feedError = false;
-      if (items.isEmpty && query.trim().isEmpty && !loadMore) {
+      if (query.trim().isEmpty && !loadMore) {
         try {
-          final response = await client.functions.invoke(
-            'youtube-search',
-            body: {
-              'q': 'تعليم العلوم والفضاء والاختراعات للأطفال',
-              'category': 'مقترحات شغف',
-              'maxResults': 10,
-            },
-          );
-          final payload = response.data;
-          if (payload is Map && payload['success'] == true && payload['videos'] is List) {
-            items = (payload['videos'] as List).map<ShaghafVideo>((item) {
-              final data = Map<String, dynamic>.from(item as Map);
-              final id = (data['videoId'] ?? '').toString().trim();
-              final url = (data['url'] ?? data['watchUrl'] ??
-                  (id.isEmpty ? '' : 'https://www.youtube.com/watch?v=$id')).toString();
-              return ShaghafVideo(
-                title: (data['title'] ?? '').toString(),
-                description: (data['description'] ?? '').toString(),
-                category: (data['category'] ?? 'مقترحات').toString(),
-                thumbnail: (data['thumbnail'] ??
-                    (id.isEmpty ? '' : 'https://img.youtube.com/vi/$id/hqdefault.jpg')).toString(),
-                videoUrl: url,
-                sourceName: (data['channelTitle'] ?? 'YouTube').toString(),
-              );
-            }).where((video) => video.title.isNotEmpty && video.youtubeId != null).toList();
-          } else {
-            feedError = true;
-          }
+          final fresh = await _fetchFreshSuggestions(client);
+          final known = items.map((v) => v.videoUrl).toSet();
+          items = [...fresh.where((v) => known.add(v.videoUrl)), ...items];
         } catch (_) {
-          feedError = true;
+          feedError = items.isEmpty;
         }
       }
 
@@ -354,11 +394,20 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
 
   Future<void> openVideo(int index, List<ShaghafVideo> videos) async {
+    if (index < 0 || index >= videos.length) return;
+    final selected = videos[index];
+    if (!showSavedOnly && !isYouTubeSearch) {
+      setState(() => remoteVideos.removeWhere((v) => v.videoUrl == selected.videoUrl));
+      await _rememberFeedVideo(selected.videoUrl);
+    }
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true, useSafeArea: true,
       backgroundColor: Colors.black,
       builder: (context) => _ShaghafVideoPlayer(videos: videos, initialIndex: index),
     );
+    if (mounted && !showSavedOnly && !isYouTubeSearch && query.trim().isEmpty) {
+      await refreshOnlineVideos();
+    }
   }
 
   @override
