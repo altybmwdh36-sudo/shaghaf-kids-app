@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -57,6 +58,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     WidgetsBinding.instance.addObserver(this);
     query = widget.initialQuery;
     searchController.text = query;
+    _restoreSavedVideos();
     refreshOnlineVideos();
     // Retry the online library periodically so a connection restored after
     // opening the screen is picked up without requiring an app restart.
@@ -84,12 +86,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   bool showSavedOnly = false;
   final Set<String> savedVideoUrls = <String>{};
   final List<ShaghafVideo> savedVideos = <ShaghafVideo>[];
-
-  @override
-  void initState() {
-    super.initState();
-    _restoreSavedVideos();
-  }
 
   Future<void> _restoreSavedVideos() async {
     final prefs = await SharedPreferences.getInstance();
@@ -143,6 +139,14 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       content: Text(savedVideoUrls.contains(url) ? 'تم حفظ الفيديو في المحفوظات' : 'تمت إزالة الفيديو من المحفوظات'),
       duration: const Duration(seconds: 2),
     ));
+  }
+
+
+  Future<void> _shareVideo(ShaghafVideo video) async {
+    final url = video.videoUrl.trim();
+    if (url.isEmpty) return;
+    final message = '${video.title}\n\nشاهد هذا الفيديو عبر منصة شغف:\n$url';
+    await Share.share(message, subject: video.title);
   }
 
   Future<void> searchYouTube(String searchTerm) async {
@@ -436,6 +440,11 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                             const SizedBox(height: 7),
                             Text('${video.sourceName}  •  ${video.category}', style: const TextStyle(color: _green, fontSize: 11)),
                           ])),
+                          IconButton(
+                            tooltip: 'مشاركة الفيديو',
+                            onPressed: () => _shareVideo(video),
+                            icon: const Icon(Icons.share_rounded, color: _green, size: 25),
+                          ),
                           IconButton(
                             tooltip: savedVideoUrls.contains(video.videoUrl) ? 'إزالة من المحفوظات' : 'حفظ الفيديو',
                             onPressed: () => _toggleSavedVideo(video),
