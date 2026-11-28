@@ -6,6 +6,7 @@ import 'device_guard.dart';
 import 'backend.dart';
 import 'media_hub.dart';
 import 'admin_console.dart';
+import 'member_settings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -87,6 +88,12 @@ class _ShaghafAppState extends State<ShaghafApp> {
     if (mounted) setState(() => name = memberName.trim());
   }
 
+  Future<void> _rename(String memberName) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('shaghaf_member_name', memberName.trim());
+    if (mounted) setState(() => name = memberName.trim());
+  }
+
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('shaghaf_member_name');
@@ -132,7 +139,7 @@ class _ShaghafAppState extends State<ShaghafApp> {
     home: loading
       ? const Scaffold(body: Center(child: CircularProgressIndicator()))
       : name == null ? LoginScreen(onLogin: _login)
-      : HomeScreen(memberName: name!, onLogout: _logout),
+      : HomeScreen(memberName: name!, onLogout: _logout, onNameChanged: _rename),
   );
 }
 
@@ -229,9 +236,10 @@ class ShaghafItem {
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.memberName, required this.onLogout});
+  const HomeScreen({super.key, required this.memberName, required this.onLogout, required this.onNameChanged});
   final String memberName;
   final Future<void> Function() onLogout;
+  final Future<void> Function(String) onNameChanged;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -361,7 +369,10 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.logout_rounded)),
         ],
       ),
-      body: tab == 3 ? MediaHubScreen(initialQuery: query) : Column(children: [
+      body: tab == 3 ? MediaHubScreen(initialQuery: query)
+        : tab == 4 ? MemberSettingsScreen(memberName: widget.memberName,
+            onNameChanged: widget.onNameChanged, onLogout: widget.onLogout)
+        : Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(14,14,14,8),
           child: TextField(onSubmitted: (v) { if (v.trim().isNotEmpty) setState(() => tab = 3); }, onChanged: (v) => setState(() => query = v),
             decoration: InputDecoration(hintText: 'ابحث عن موضوع أو معرفة...',
@@ -403,6 +414,7 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.favorite_border), label: 'المفضلة'),
           NavigationDestination(icon: Icon(Icons.history), label: 'السجل'),
           NavigationDestination(icon: Icon(Icons.play_circle_outline), label: 'الوسائط'),
+          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'الإعدادات'),
         ]),
     ),
   );
