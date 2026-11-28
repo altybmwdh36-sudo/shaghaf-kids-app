@@ -403,7 +403,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
               'القناة: ' + _cleanText(item['channelTitle'], 160),
               'تاريخ النشر: ' + _cleanText(item['publishedAt'], 40),
               'المصدر: YouTube Data API',
-            ].where((v) => v.trim().isNotEmpty).join('\\n\\n');
+            ].where((v) => v.trim().isNotEmpty).join('\n\n');
             if (await _saveSearchCandidate(
               title: videoTitle,
               description: videoDescription,
