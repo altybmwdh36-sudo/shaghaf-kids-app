@@ -83,6 +83,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   bool isYouTubeSearch = false;
   bool showSavedOnly = false;
   final Set<String> savedVideoUrls = <String>{};
+  final List<ShaghafVideo> savedVideos = <ShaghafVideo>[];
 
   @override
   void initState() {
@@ -92,9 +93,29 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
 
   Future<void> _restoreSavedVideos() async {
     final prefs = await SharedPreferences.getInstance();
-    final values = prefs.getStringList('shaghaf_saved_video_urls') ?? <String>[];
-    if (!mounted) return;
-    setState(() => savedVideoUrls.addAll(values));
+    final raw = prefs.getString('shaghaf_saved_videos') ?? '[]';
+    try {
+      final values = (jsonDecode(raw) as List).map((item) => Map<String, dynamic>.from(item as Map));
+      if (!mounted) return;
+      setState(() {
+        savedVideos
+          ..clear()
+          ..addAll(values.map((v) => ShaghafVideo(
+            title: (v['title'] ?? '').toString(),
+            description: (v['description'] ?? '').toString(),
+            category: (v['category'] ?? '').toString(),
+            thumbnail: (v['thumbnail'] ?? '').toString(),
+            videoUrl: (v['videoUrl'] ?? '').toString(),
+            sourceName: (v['sourceName'] ?? '').toString(),
+          )));
+        savedVideoUrls
+          ..clear()
+          ..addAll(savedVideos.map((v) => v.videoUrl));
+      });
+    } catch (_) {
+      final legacy = prefs.getStringList('shaghaf_saved_video_urls') ?? <String>[];
+      if (mounted) setState(() => savedVideoUrls.addAll(legacy));
+    }
   }
 
   Future<void> _toggleSavedVideo(ShaghafVideo video) async {
@@ -107,8 +128,16 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         savedVideoUrls.add(url);
       }
     });
+    if (savedVideoUrls.contains(url) && !savedVideos.any((v) => v.videoUrl == url)) {
+      savedVideos.insert(0, video);
+    } else if (!savedVideoUrls.contains(url)) {
+      savedVideos.removeWhere((v) => v.videoUrl == url);
+    }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('shaghaf_saved_video_urls', savedVideoUrls.toList());
+    await prefs.setString('shaghaf_saved_videos', jsonEncode(savedVideos.map((v) => {
+      'title': v.title, 'description': v.description, 'category': v.category,
+      'thumbnail': v.thumbnail, 'videoUrl': v.videoUrl, 'sourceName': v.sourceName,
+    }).toList()));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(savedVideoUrls.contains(url) ? 'تم حفظ الفيديو في المحفوظات' : 'تمت إزالة الفيديو من المحفوظات'),
@@ -311,8 +340,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
 
   List<ShaghafVideo> get filteredVideos {
     final q = query.trim().toLowerCase();
-    if (isYouTubeSearch) return allVideos;
-    return allVideos.where((video) {
+    final source = showSavedOnly ? savedVideos : allVideos;
+    if (isYouTubeSearch && !showSavedOnly) return source;
+    return source.where((video) {
       if (showSavedOnly && !savedVideoUrls.contains(video.videoUrl)) return false;
       final text = '${video.title} ${video.description} ${video.category} ${video.sourceName}'.toLowerCase();
       return q.isEmpty || text.contains(q);
