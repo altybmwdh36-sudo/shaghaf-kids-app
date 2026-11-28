@@ -293,6 +293,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         throw StateError('Shaghaf backend is not ready');
       }
 
+      await _restoreFeedHistory();
       final client = Supabase.instance.client;
       final offset = loadMore ? remoteVideos.length : 0;
       List<dynamic> rows;
