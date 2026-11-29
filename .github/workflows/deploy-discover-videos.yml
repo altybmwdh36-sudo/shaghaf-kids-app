@@ -7,6 +7,7 @@ on:
     paths:
       - "supabase/functions/discover-videos/**"
       - "supabase/functions/youtube-search/**"
+      - "supabase/migrations/202611290005_safe_search_and_content_priority.sql"
       - ".github/workflows/deploy-discover-videos.yml"
 
 permissions:
@@ -32,6 +33,25 @@ jobs:
         uses: supabase/setup-cli@v1
         with:
           version: latest
+
+      - name: Apply new safe-search and content-priority migration
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload="$(jq -n --arg query "$(cat supabase/migrations/202611290005_safe_search_and_content_priority.sql)" '{query: $query}')"
+          response_file="$(mktemp)"
+          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
+            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary "$payload")"
+          if [ "$status" != "201" ]; then
+            cat "$response_file"
+            echo "::error::Supabase migration API returned HTTP $status. Check that SUPABASE_ACCESS_TOKEN has database:write permission."
+            exit 1
+          fi
+          echo "Applied migration 202611290005_safe_search_and_content_priority.sql"
 
       - name: Deploy reviewed video discovery function
         env:
