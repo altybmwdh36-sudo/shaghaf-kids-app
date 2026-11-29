@@ -10,12 +10,19 @@ const clean = (value: unknown, max = 1200) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 const blockedTerms = [
-  "porn", "porno", "xxx", "adult video", "sexual", "sexually explicit",
-  "erotic", "hentai", "onlyfans", "nude", "nudes", "naked",
+  "porn", "porno", "xxx", "adult video", "adult only", "18 plus", "sexual", "sexually explicit",
+  "erotic", "hentai", "onlyfans", "nude", "nudes", "naked", "sexy", "seductive", "lingerie",
+  "underwear model", "suggestive content",
   "اباحي", "إباحي", "إباحية", "اباحية", "جنس", "جنسي", "جنسية صريحة",
-  "مثير جنسيا", "مثير جنسيًا", "عري", "تعري", "تعري كامل",
+  "مثير جنسيا", "مثير جنسيًا", "عري", "تعري", "تعري كامل", "للكبار فقط",
+  "محتوى للكبار", "ايحاءات", "إيحاءات", "اغراء", "إغراء", "ملابس داخلية",
   "gore", "graphic violence", "beheading", "torture", "execution",
   "دموي", "دماء", "مشاهد عنف", "ذبح", "تعذيب", "إعدام",
+  "guaranteed profit", "double your money", "free money", "claim your prize",
+  "verify your account", "investment guaranteed", "click this link",
+  "احتيال", "نصب", "اربح المال بسرعة", "ربح مضمون", "استثمار مضمون",
+  "ضاعف اموالك", "اضغط الرابط", "ارسل بياناتك", "كلمة المرور",
+  "جائزة مجانية", "اربح هاتف", "تحويل الاموال", "علاج سحري",
 ];
 const normalize = (value: string) => value.toLocaleLowerCase()
   .normalize("NFKC")
@@ -85,7 +92,7 @@ Deno.serve(async (req) => {
 
     if (candidates.length === 0) {
       return json({ success: true, count: 0, videos: [], source: "YouTube Data API",
-        moderation: "Strict SafeSearch plus metadata screening." });
+        moderation: "Strict SafeSearch plus Arabic/English metadata screening for sexualized, violent and scam-related terms." });
     }
 
     // Check YouTube's video-level age restriction and embeddable status.
