@@ -10,12 +10,18 @@ const corsHeaders = {
 
 type Section = { category: string; terms: string; nasa?: string };
 const SECTIONS: Record<string, Section> = {
-  "التعليم والمعرفة": { category: "التعليم والمعرفة", terms: "educational learning mathematics science lessons", nasa: "science education Earth science" },
-  "التحفيز والدراسة": { category: "التحفيز والدراسة", terms: "study motivation student success learning inspiration" },
-  "الاختراعات والهندسة": { category: "الاختراعات والهندسة", terms: "inventions engineering technology robotics" , nasa: "engineering robotics technology invention" },
-  "الدين والأخلاق": { category: "الدين والأخلاق", terms: "Islam Islamic education morals values Quran" },
-  "قصص الأنبياء والصالحين": { category: "قصص الأنبياء والصالحين", terms: "prophets stories Islamic history righteous people" },
-  "القرآن الكريم": { category: "القرآن الكريم", terms: "Quran recitation Quran education" },
+  "القرآن الكريم": { category: "القرآن الكريم", terms: "Quran recitation tajweed memorization hifz Quran for children adults" },
+  "تحفيظ القرآن والتجويد": { category: "تحفيظ القرآن والتجويد", terms: "Quran memorization hifz tajweed revision recitation children adults" },
+  "الدين والأخلاق": { category: "الدين والأخلاق", terms: "Islam Islamic education faith worship morals values prophetic guidance" },
+  "قصص الأنبياء والصالحين": { category: "قصص الأنبياء والصالحين", terms: "prophets stories Islamic history righteous people lessons" },
+  "قصص النساء والصالحات": { category: "قصص النساء والصالحات", terms: "women in Quran righteous Muslim women women scholars role models Islamic history" },
+  "التربية والقيم والأسرة": { category: "التربية والقيم والأسرة", terms: "family education parenting good manners respect modesty personal hygiene values" },
+  "مهارات الحياة للفتيات": { category: "مهارات الحياة للفتيات", terms: "educational cooking sewing stitching crafts life skills girls women family skills" },
+  "تعليم الأطفال والكرتون الهادف": { category: "تعليم الأطفال والكرتون الهادف", terms: "educational cartoons children animation learning alphabet numbers science moral stories" },
+  "التعليم والمعرفة": { category: "التعليم والمعرفة", terms: "educational learning mathematics science lessons school curriculum" },
+  "التحفيز والدراسة": { category: "التحفيز والدراسة", terms: "study motivation student success learning inspiration exam preparation" },
+  "المشاريع والابتكار": { category: "المشاريع والابتكار", terms: "student projects innovation invention entrepreneurship maker education young inventors" },
+  "الاختراعات والهندسة": { category: "الاختراعات والهندسة", terms: "inventions engineering technology robotics coding electronics", nasa: "engineering robotics technology invention" },
   "العلوم والاكتشاف": { category: "العلوم والاكتشاف", terms: "science discovery nature space astronomy experiments", nasa: "space science nature astronomy" },
   "الفكاهة النظيفة": { category: "الفكاهة النظيفة", terms: "family friendly clean comedy children funny educational" },
   "الطبيعة والوثائقيات": { category: "الطبيعة والوثائقيات", terms: "nature wildlife environment documentary", nasa: "Earth nature oceans atmosphere" },
@@ -109,7 +115,7 @@ Deno.serve(async (req) => {
   const imported: Array<{ title: string; category: string; source: string }> = [];
   const skipped: Array<{ title: string; reason: string }> = [];
   const seen = new Set<string>();
-  const maxPerSection = Math.max(1, Math.min(Number(body.max_per_section) || 4, 4));
+  const maxPerSection = Math.max(1, Math.min(Number(body.max_per_section) || 8, 8));
 
   async function saveCandidate(candidate: {
     title: string; description: string; category: string; url: string;
