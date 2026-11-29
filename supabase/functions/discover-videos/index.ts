@@ -338,7 +338,7 @@ Deno.serve(async (req) => {
   }
 
   for (const section of sections) {
-    // Fetch YouTube candidates for this topic; they are still held for admin review.
+    // Fetch YouTube candidates for this topic. Clean results that pass strict platform checks and metadata screening are published automatically; flagged or uncertain candidates are held for admin review.
     const youtubeKey = Deno.env.get("YOUTUBE_API_KEY");
     if (youtubeKey) {
       try {
