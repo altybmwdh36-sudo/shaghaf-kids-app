@@ -333,7 +333,7 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() => query = result.recognizedWords);
         if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
           if (isShaghafBlockedSearch(result.recognizedWords)) {
-            _showBlockedSearchWarning();
+            unawaited(_showBlockedSearchWarning());
             return;
           }
           setState(() => tab = 1);
@@ -489,7 +489,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onSubmitted: (v) {
                 if (v.trim().isEmpty) return;
                 if (isShaghafBlockedSearch(v)) {
-                  _showBlockedSearchWarning();
+                  unawaited(_showBlockedSearchWarning());
                   return;
                 }
                 setState(() { query = v.trim(); tab = 1; });
