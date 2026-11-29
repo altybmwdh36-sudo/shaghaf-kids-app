@@ -67,6 +67,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     unawaited(recordShaghafBrowseEvent('feed_open'));
     _restoreSavedVideos();
     _restoreFeedHistory();
+    unawaited(_showCachedFeedIfAvailable());
     refreshOnlineVideos();
     // Retry the online library periodically so a connection restored after
     // opening the screen is picked up without requiring an app restart.
@@ -146,6 +147,65 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('shaghaf_recent_feed_urls', _recentFeedUrls.toList());
+  }
+
+  // Keep a small on-device copy of already-published metadata. This lets
+  // the feed remain browsable when Supabase is temporarily unavailable.
+  static const String _feedCacheKey = 'shaghaf_published_feed_cache_v1';
+  static const int _maxCachedFeedItems = 80;
+
+  Future<void> _savePublishedFeedCache(List<ShaghafVideo> videos) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload = videos.take(_maxCachedFeedItems).map((v) => {
+        'title': v.title,
+        'description': v.description.length > 700 ? v.description.substring(0, 700) : v.description,
+        'category': v.category,
+        'thumbnail': v.thumbnail,
+        'videoUrl': v.videoUrl,
+        'sourceName': v.sourceName,
+      }).toList();
+      await prefs.setString(_feedCacheKey, jsonEncode(payload));
+    } catch (_) {
+      // A full device or unavailable local storage must not interrupt browsing.
+    }
+  }
+
+  Future<List<ShaghafVideo>> _readPublishedFeedCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_feedCacheKey);
+      if (raw == null || raw.isEmpty) return <ShaghafVideo>[];
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded.map((item) {
+        final v = Map<String, dynamic>.from(item as Map);
+        return ShaghafVideo(
+          title: (v['title'] ?? '').toString(),
+          description: (v['description'] ?? '').toString(),
+          category: (v['category'] ?? 'متنوع').toString(),
+          thumbnail: (v['thumbnail'] ?? '').toString(),
+          videoUrl: (v['videoUrl'] ?? '').toString(),
+          sourceName: (v['sourceName'] ?? 'نسخة محفوظة على الجهاز').toString(),
+        );
+      }).where((v) => v.title.isNotEmpty && v.videoUrl.startsWith('https://') &&
+          !isShaghafBlockedSearch('${v.title} ${v.description} ${v.category}')).toList();
+    } catch (_) {
+      return <ShaghafVideo>[];
+    }
+  }
+
+  Future<void> _showCachedFeedIfAvailable() async {
+    final cached = await _readPublishedFeedCache();
+    if (!mounted || cached.isEmpty || remoteVideos.isNotEmpty) return;
+    final term = query.trim().toLowerCase();
+    final visible = cached.where((v) => term.isEmpty ||
+        '${v.title} ${v.description} ${v.category}'.toLowerCase().contains(term)).toList();
+    if (visible.isEmpty || !mounted || remoteVideos.isNotEmpty) return;
+    setState(() {
+      remoteVideos = visible;
+      connected = false;
+      connectionMessage = 'تعذر الاتصال مؤقتاً؛ نعرض نسخة محفوظة من فيديوهات سبق نشرها. قد لا تعمل بعض الروابط حتى عودة المصدر.';
+    });
   }
 
   Future<void> _restoreSavedVideos() async {
@@ -382,6 +442,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                   .toLowerCase().contains(query.trim().toLowerCase()))).toList();
       libraryItems.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
 
+      // Cache only rows returned by the published-only query/RPC.
+      await _savePublishedFeedCache(libraryItems);
+
       // Only approved database videos are available to members.
       final items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
 
@@ -396,6 +459,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         });
       }
     } catch (e) {
+      await _showCachedFeedIfAvailable();
       if (mounted) {
         final detail = e is PostgrestException
             ? 'قاعدة البيانات (' + (e.code ?? 'بدون رمز') + '): ' + e.message
