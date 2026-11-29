@@ -13,8 +13,8 @@ declare
   v_blocked text[] := array[
     'porn','porno','xxx','adult','sex','sexual','erotic','nude','nudes','naked',
     'sexy','seductive','lingerie','underwear','hentai','onlyfans',
-    'اباحي','اباحيه','اباحيات','جنس','الجنس','جنسي','جنسيه','الجنسية',
-    'مثير جنسيا','مثير جنسي','عري','تعري','تعري كامل','للكبار فقط',
+    'اباحي','اباحيه','اباحيات','الاباحي','الاباحيه','جنس','الجنس','جنسي','الجنسي','جنسيه','الجنسيه',
+    'مثير جنسيا','مثير جنسي','عري','العري','تعري','التعري','تعري كامل','للكبار فقط',
     'محتوي للكبار','ايحاءات','ايحائي','اغراء','ملابس داخليه',
     'صور فاضحه','مقاطع فاضحه','افلام للكبار','مشاهد ساخنه',
     'gore','graphic violence','beheading','torture','execution',
@@ -29,7 +29,7 @@ begin
   v_query := lower(coalesce(p_query, ''));
   v_query := translate(v_query, 'أإآةى', 'اااهي');
   v_query := regexp_replace(v_query, '[ًٌٍَُِّْٰـ]', '', 'g');
-  v_query := regexp_replace(v_query, '[^a-z0-9ء-ي]+', ' ', 'g');
+  v_query := regexp_replace(v_query, '[[:space:]]+', ' ', 'g');
   v_query := ' ' || trim(regexp_replace(v_query, '\\s+', ' ', 'g')) || ' ';
 
   foreach v_term in array v_blocked loop
