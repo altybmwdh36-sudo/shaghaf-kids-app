@@ -76,12 +76,19 @@ Deno.serve(async (req) => {
       message: "تم حجب عبارة البحث لأنها قد تقود إلى محتوى غير مناسب." });
   }
 
+  const freshDaily = body.freshDaily === true ||
+    category === "الأخبار اليومية الموثوقة" || category === "ترندات اليوم المفيدة";
+  const publishedAfter = freshDaily
+    ? new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+    : undefined;
   const searchUrl = new URL("https://www.googleapis.com/youtube/v3/search");
   searchUrl.search = new URLSearchParams({
     key: apiKey, part: "snippet", type: "video", q,
     maxResults: String(Math.min(maxResults * 2, 20)),
     safeSearch: "strict", videoEmbeddable: "true",
-    relevanceLanguage: "ar", regionCode: "YE", order: "relevance",
+    relevanceLanguage: "ar", regionCode: "YE",
+    order: freshDaily ? "date" : "relevance",
+    ...(publishedAfter ? { publishedAfter } : {}),
   }).toString();
 
   try {
@@ -148,6 +155,7 @@ Deno.serve(async (req) => {
     return json({
       success: true, count: videos.length, videos,
       source: "YouTube Data API",
+      freshness: freshDaily ? "آخر 24 ساعة، مرتبة بالأحدث" : "حسب الصلة",
       moderation: "SafeSearch strict, Arabic/English metadata screening, YouTube age-restriction and embed-status checks.",
       safety: "These checks reduce risk but cannot inspect every frame, thumbnail, spoken word, or linked website. Do not treat search results as fully approved child-safe content; keep reporting and adult review available.",
     });
