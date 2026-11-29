@@ -38,7 +38,6 @@ const SECTIONS: Record<string, Section> = {
   "الأحياء": { category: "الأحياء", terms: "biology cells human body plants animals educational science" },
   "علوم الأرض": { category: "علوم الأرض", terms: "Earth science geology rocks volcanoes earthquakes climate educational" },
   "الفلك والفضاء": { category: "الفلك والفضاء", terms: "astronomy planets stars galaxies space exploration NASA" , nasa: "astronomy planets stars galaxies" },
-  "الاختراعات والهندسة": { category: "الاختراعات والهندسة", terms: "inventions engineering technology robotics coding electronics", nasa: "engineering robotics technology invention" },
   "الروبوتات والذكاء الاصطناعي": { category: "الروبوتات والذكاء الاصطناعي", terms: "robotics artificial intelligence machine learning educational technology" },
   "البرمجة والحاسوب": { category: "البرمجة والحاسوب", terms: "computer programming coding Python web development computer science" },
   "الأمن الرقمي والتقنية": { category: "الأمن الرقمي والتقنية", terms: "cyber safety digital literacy online privacy cybersecurity education" },
