@@ -663,7 +663,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       icon: discovering ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.travel_explore),
       label: Text(discovering ? 'جارٍ البحث في المصادر...' : 'ابحث واجلب المرشحين للمراجعة'),
     ),
-    const Text('محرك شغف يبحث عبر YouTube وWikimedia Commons وInternet Archive وNASA. كل نتيجة تدخل قائمة المراجعة ولا تُنشر تلقائياً. كل نتيجة تدخل قائمة المراجعة ولا تُنشر تلقائياً؛ يجب فحص الفيديو كاملاً قبل اعتماده.',
+    const Text('محرك شغف يبحث عبر YouTube وWikimedia Commons وInternet Archive وNASA. كل نتيجة تدخل قائمة المراجعة ولا تُنشر تلقائياً؛ يجب فحص الفيديو كاملاً قبل اعتماده.',
       style: TextStyle(fontSize: 12, color: Colors.black54)),
     const Divider(height: 30),
     const Text('إضافة فيديو يدوياً', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
