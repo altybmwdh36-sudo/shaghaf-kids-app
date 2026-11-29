@@ -32,9 +32,9 @@ const clean = (value: unknown, max = 500) =>
     .replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 const unsafeTerms = [
-  "porn", "xxx", "adult only", "nude", "naked", "sexy", "seductive", "lingerie", "sexual",
-  "اباحي", "اباحية", "جنسي", "جنس", "عري", "تعري", "للكبار فقط", "محتوى للكبار",
-  "ايحاءات", "اغراء", "ملابس داخلية", "gore", "graphic violence", "torture", "beheading",
+  "porn", "xxx", "adult", "sex", "sexual", "adult only", "nude", "naked", "sexy", "seductive", "lingerie",
+  "اباحي", "اباحية", "جنسي", "جنسيه", "الجنس", "الجنسية", "جنس", "عري", "تعري", "صور فاضحه", "مقاطع فاضحه", "للكبار فقط", "محتوى للكبار",
+  "ايحاءات", "اغراء", "ملابس داخلية", "افلام للكبار", "مشاهد ساخنه", "gore", "graphic violence", "torture", "beheading",
   "دموي", "ذبح", "تعذيب", "إعدام", "guaranteed profit", "double your money",
   "free money", "claim your prize", "investment guaranteed", "click this link",
   "احتيال", "نصب", "ربح مضمون", "استثمار مضمون", "ضاعف اموالك", "اربح المال بسرعة",
