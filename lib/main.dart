@@ -263,12 +263,55 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _speechAvailable = false;
   bool _listening = false;
   int _subscriberCount = 0;
+  static const String _favoritesKey = 'shaghaf_home_favorites_v1';
+  static const String _historyKey = 'shaghaf_home_history_v1';
 
   @override
   void initState() {
     super.initState();
+    _restoreHomeProgress();
     _loadSubscriberCount();
     _initializeSpeech();
+  }
+
+  Future<void> _restoreHomeProgress() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedFavorites = prefs.getStringList(_favoritesKey) ?? <String>[];
+      final savedHistory = prefs.getStringList(_historyKey) ?? <String>[];
+      if (!mounted) return;
+      setState(() {
+        favorites
+          ..clear()
+          ..addAll(savedFavorites);
+        history
+          ..clear()
+          ..addAll(savedHistory);
+      });
+    } catch (_) {
+      // Local progress is optional and must never block the home screen.
+    }
+  }
+
+  Future<void> _saveHomeProgress() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_favoritesKey, favorites.toList());
+      await prefs.setStringList(_historyKey, history.toList());
+    } catch (_) {
+      // A storage issue must not interrupt navigation or reading.
+    }
+  }
+
+  void _toggleFavorite(String title) {
+    setState(() {
+      if (favorites.contains(title)) {
+        favorites.remove(title);
+      } else {
+        favorites.add(title);
+      }
+    });
+    unawaited(_saveHomeProgress());
   }
 
   Future<void> _initializeSpeech() async {
@@ -388,7 +431,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }).toList();
 
   void openItem(ShaghafItem item) {
-    setState(() => history.add(item.title));
+    setState(() {
+      history.remove(item.title);
+      history.add(item.title);
+    });
+    unawaited(_saveHomeProgress());
     showDialog<void>(context: context, builder: (ctx) => Directionality(
       textDirection: TextDirection.rtl,
       child: Dialog(
@@ -430,13 +477,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Row(children: [
                 Expanded(child: OutlinedButton.icon(
                   onPressed: () {
-                    setState(() {
-                      if (favorites.contains(item.title)) {
-                        favorites.remove(item.title);
-                      } else {
-                        favorites.add(item.title);
-                      }
-                    });
+                    _toggleFavorite(item.title);
                     Navigator.pop(ctx);
                   },
                   icon: Icon(favorites.contains(item.title)
@@ -540,10 +581,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   subtitle: Padding(padding: const EdgeInsets.only(top: 7),
                     child: Text(item.category + ' • ' + item.description,
                       style: const TextStyle(fontSize: 15, height: 1.45))),
-                  trailing: IconButton(onPressed: () => setState(() {
-                    if (fav) { favorites.remove(item.title); } else { favorites.add(item.title); }
-                  }), icon: Icon(fav ? Icons.favorite : Icons.favorite_border,
-                    color: fav ? Colors.red : null)),
+                  trailing: IconButton(onPressed: () => _toggleFavorite(item.title),
+                    icon: Icon(fav ? Icons.favorite : Icons.favorite_border,
+                      color: fav ? Colors.red : null)),
                   onTap: () => openItem(item)));
             })),
       ]),
