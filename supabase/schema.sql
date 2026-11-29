@@ -147,6 +147,10 @@ using (public.is_shaghaf_admin()) with check (public.is_shaghaf_admin());
 drop policy if exists "admin controls settings" on public.app_settings;
 create policy "admin controls settings" on public.app_settings for all to authenticated
 using (public.is_shaghaf_admin()) with check (public.is_shaghaf_admin());
+
+-- Table privileges are required in addition to RLS; RLS still restricts
+-- every operation to users with the Shaghaf administrator role.
+grant select, insert, update, delete on table public.app_settings to authenticated;
 drop policy if exists "admin reads audit log" on public.admin_audit_log;
 create policy "admin reads audit log" on public.admin_audit_log for select to authenticated
 using (public.is_shaghaf_admin());
