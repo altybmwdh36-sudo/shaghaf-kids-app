@@ -208,4 +208,5 @@ jobs:
               -H "Content-Type: application/json" \
               --data "$payload"
             echo
+            sleep 2
           done
