@@ -263,7 +263,7 @@ Deno.serve(async (req) => {
 
   async function saveCandidate(candidate: {
     title: string; description: string; category: string; url: string;
-    language?: string; source: string; licenseApproved?: boolean;
+    language?: string; source: string; licenseApproved?: boolean; platformSafe?: boolean;
   }) {
     if (!candidate.title || !candidate.url || seen.has(candidate.url)) return;
     seen.add(candidate.url);
@@ -283,9 +283,19 @@ Deno.serve(async (req) => {
     };
     let moderationCheckedAt: string | null = null;
 
-    // Automatic publication is restricted to direct media with an explicit reusable license.
-    // YouTube page URLs and unverified licenses remain pending for human review.
-    if (!metadataFlagged && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
+    // YouTube candidates have already passed YouTube strict SafeSearch, embeddable,
+    // age-rating and region checks above. Publish clean platform-screened results;
+    // only metadata flags are held for review. Direct files still require Gemini
+    // inspection and an explicit reusable license before automatic publication.
+    if (!metadataFlagged && candidate.platformSafe === true && candidate.source === "YouTube Data API") {
+      status = "published";
+      moderationProvider = "YouTube Data API strict SafeSearch + metadata checks";
+      moderationCheckedAt = new Date().toISOString();
+      moderationResult = {
+        decision: "platform_screened",
+        details: "اجتاز الفيديو فلاتر YouTube SafeSearch الصارمة وفحص قابلية التضمين والعمر والمنطقة وفحص العنوان والوصف. تظل إمكانية الإبلاغ والمراجعة متاحة.",
+      };
+    } else if (!metadataFlagged && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
       try {
         const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description);
         moderationProvider = "Google Gemini API (gemini-2.5-flash-lite)";
@@ -367,6 +377,7 @@ Deno.serve(async (req) => {
               title, description, category: section.category,
               url: `https://www.youtube.com/watch?v=${id}`,
               language: "العربية أو متعددة اللغات", source: "YouTube Data API",
+              platformSafe: true,
             });
           }
         }
