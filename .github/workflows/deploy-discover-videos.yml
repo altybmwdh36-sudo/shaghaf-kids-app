@@ -119,7 +119,7 @@ jobs:
       - name: Deploy reviewed video discovery function
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase functions deploy discover-videos --project-ref xdkrvwjkaazaybppxtzc --yes
+        run: supabase functions deploy discover-videos --project-ref xdkrvwjkaazaybppxtzc --no-verify-jwt --yes
 
       - name: Deploy admin-only YouTube candidate search
         env:
