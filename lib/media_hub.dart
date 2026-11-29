@@ -56,17 +56,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   bool _listening = false;
   Timer? _connectionRetryTimer;
   final Set<String> _recentFeedUrls = <String>{};
-  int _feedTopicIndex = 0;
-  static const List<String> _freshTopics = <String>[
-    'علوم وفضاء واكتشافات مبسطة للأطفال',
-    'اختراعات وتجارب علمية آمنة للأطفال',
-    'تعلم مهارات جديدة واللغة العربية للأطفال',
-    'قصص ملهمة عن العلماء والناجحين للأطفال',
-    'الطبيعة والحيوانات والبيئة للأطفال',
-    'رياضيات وذكاء وألغاز تعليمية للأطفال',
-    'تاريخ وحضارات ومعالم العالم للأطفال',
-    'فن ورسم وإبداع وأشغال يدوية للأطفال',
-  ];
 
   @override
   void initState() {
@@ -144,7 +133,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     _recentFeedUrls
       ..clear()
       ..addAll(prefs.getStringList('shaghaf_recent_feed_urls') ?? <String>[]);
-    _feedTopicIndex = prefs.getInt('shaghaf_feed_topic_index') ?? 0;
   }
 
   Future<void> _rememberFeedVideo(String url) async {
