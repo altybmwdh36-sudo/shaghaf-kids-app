@@ -68,6 +68,7 @@ as $$
   from public.videos v
   where v.status = 'published'
     and not public.shaghaf_is_blocked_search(p_query)
+    and not public.shaghaf_is_blocked_search(v.title || ' ' || v.description)
     and (p_category is null or v.category = p_category)
     and (
       coalesce(trim(p_query), '') = ''
