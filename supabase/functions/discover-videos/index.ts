@@ -75,6 +75,138 @@ async function getJson(url: URL, userAgent = "ShaghafKidsApp/1.0 (educational di
   return await response.json();
 }
 
+
+
+type GeminiDecision = {
+  safe: boolean;
+  confidence: number;
+  concerns: string[];
+  explanation: string;
+};
+
+function isApprovedMediaHost(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    return u.protocol === "https:" &&
+      (host === "upload.wikimedia.org" || host.endsWith(".archive.org") ||
+       host === "archive.org" || host === "images-assets.nasa.gov");
+  } catch { return false; }
+}
+
+async function geminiVideoCheck(videoUrl: string, title: string, description: string): Promise<GeminiDecision> {
+  const apiKey = Deno.env.get("GEMINI_API_KEY");
+  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured");
+  if (!isApprovedMediaHost(videoUrl)) throw new Error("Video source is not eligible for automated media inspection");
+
+  const sourceResponse = await fetch(videoUrl, {
+    redirect: "follow",
+    signal: AbortSignal.timeout(25000),
+    headers: { "User-Agent": "ShaghafKidsApp/1.0 (video safety review)" },
+  });
+  if (!sourceResponse.ok || !isApprovedMediaHost(sourceResponse.url)) {
+    throw new Error("Video source could not be safely fetched");
+  }
+  const mime = (sourceResponse.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!["video/mp4", "video/webm"].includes(mime)) {
+    throw new Error("Only direct MP4/WebM media can be inspected");
+  }
+  const declaredSize = Number(sourceResponse.headers.get("content-length") ?? "0");
+  if (declaredSize > 20 * 1024 * 1024) throw new Error("Video exceeds the 20 MB automatic-review limit");
+  const bytes = new Uint8Array(await sourceResponse.arrayBuffer());
+  if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error("Video is empty or exceeds the automatic-review limit");
+
+  let uploadedName = "";
+  try {
+    const start = await fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(apiKey)}`, {
+      method: "POST",
+      headers: {
+        "X-Goog-Upload-Protocol": "resumable",
+        "X-Goog-Upload-Command": "start",
+        "X-Goog-Upload-Header-Content-Length": String(bytes.length),
+        "X-Goog-Upload-Header-Content-Type": mime,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ file: { display_name: "Shaghaf safety review" } }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!start.ok) throw new Error("Gemini upload session could not be created");
+    const uploadUrl = start.headers.get("x-goog-upload-url");
+    if (!uploadUrl) throw new Error("Gemini upload URL was not returned");
+
+    const uploaded = await fetch(uploadUrl, {
+      method: "POST",
+      headers: {
+        "X-Goog-Upload-Offset": "0",
+        "X-Goog-Upload-Command": "upload, finalize",
+        "Content-Length": String(bytes.length),
+        "Content-Type": mime,
+      },
+      body: bytes,
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!uploaded.ok) throw new Error("Gemini media upload failed");
+    let file = await uploaded.json();
+    uploadedName = String(file.name ?? "");
+    if (!uploadedName) throw new Error("Gemini did not return a media file identifier");
+
+    for (let attempt = 0; attempt < 10 && file.state !== "ACTIVE"; attempt++) {
+      if (file.state === "FAILED") throw new Error("Gemini could not process the video");
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      const poll = await fetch(`https://generativelanguage.googleapis.com/v1beta/${uploadedName}?key=${encodeURIComponent(apiKey)}`, {
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!poll.ok) throw new Error("Gemini media processing status could not be verified");
+      file = await poll.json();
+    }
+    if (file.state !== "ACTIVE" || !file.uri) throw new Error("Gemini media processing did not finish in time");
+
+    const prompt = `أنت مدقق سلامة محتوى لمنصة تعليمية موجهة للأطفال واليافعين. افحص الفيديو المرفق بالصورة والصوت معاً، وليس العنوان فقط. العنوان: ${title}. الوصف: ${description.slice(0, 1200)}.
+قيّم وجود: محتوى جنسي أو تعرٍ أو إيحاءات، عنف صادم أو دموي، تنمر أو كراهية أو تحرش، ألفاظ بذيئة، تحديات خطرة أو تعليم إيذاء، ترويج مخدرات أو تدخين أو كحول أو مقامرة، احتيال أو روابط مضللة، أو محتوى غير مناسب للعمر. قيّم أيضاً هل المحتوى تعليمي/ترفيهي هادف ومناسب للفئة العمرية 13-17.
+لا تفترض أن المحتوى آمن إذا تعذر فهم جزء من الصوت أو الصورة، أو كانت الجودة ضعيفة، أو لم يكن الفيديو واضحاً. لا تعتبر موضوعات الطبخ والخياطة والعلوم والقرآن والدين والطب والتعليم مخالفة لمجرد موضوعها.
+أعد JSON فقط بالشكل: {"safe":boolean,"confidence":number,"concerns":string[],"explanation":string}. safe=true فقط إذا كان الفيديو واضحاً ومناسباً تماماً ولا توجد أي مؤشرات مقلقة. عند أي شك اجعل safe=false وأضف سبباً. confidence بين 0 و1.`;
+
+    const analysis = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [
+            { fileData: { mimeType: file.mimeType ?? mime, fileUri: file.uri } },
+            { text: prompt },
+          ] }],
+          generationConfig: { responseMimeType: "application/json", temperature: 0 },
+        }),
+        signal: AbortSignal.timeout(45000),
+      },
+    );
+    if (!analysis.ok) throw new Error("Gemini video analysis failed");
+    const payload = await analysis.json();
+    const answer = payload?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
+    if (!answer) throw new Error("Gemini returned no moderation decision");
+    const parsed = JSON.parse(answer);
+    const confidence = Number(parsed.confidence);
+    if (typeof parsed.safe !== "boolean" || !Number.isFinite(confidence) ||
+        !Array.isArray(parsed.concerns) || typeof parsed.explanation !== "string") {
+      throw new Error("Gemini returned an invalid moderation decision");
+    }
+    return {
+      safe: parsed.safe,
+      confidence: Math.max(0, Math.min(1, confidence)),
+      concerns: parsed.concerns.map((v: unknown) => clean(v, 160)).filter(Boolean).slice(0, 12),
+      explanation: clean(parsed.explanation, 700),
+    };
+  } finally {
+    if (uploadedName) {
+      await fetch(`https://generativelanguage.googleapis.com/v1beta/${uploadedName}?key=${encodeURIComponent(apiKey)}`, {
+        method: "DELETE",
+        signal: AbortSignal.timeout(10000),
+      }).catch(() => {});
+    }
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -127,29 +259,68 @@ Deno.serve(async (req) => {
 
   async function saveCandidate(candidate: {
     title: string; description: string; category: string; url: string;
-    language?: string; source: string;
+    language?: string; source: string; licenseApproved?: boolean;
   }) {
     if (!candidate.title || !candidate.url || seen.has(candidate.url)) return;
-    if (metadataLooksUnsafe(candidate.title + ' ' + candidate.description)) {
-      skipped.push({ title: candidate.title, reason: 'تم رفض بيانات العنوان أو الوصف بواسطة فلتر السلامة الأولي' });
-      return;
-    }
     seen.add(candidate.url);
     const { data: exists } = await db.from("videos").select("id")
       .eq("video_url", candidate.url).maybeSingle();
     if (exists) return;
+
+    const metadataFlagged = metadataLooksUnsafe(candidate.title + " " + candidate.description);
+    let status = "pending";
+    let moderationProvider = "metadata-only";
+    let moderationResult: Record<string, unknown> = {
+      decision: "review",
+      reason: metadataFlagged ? "metadata_flagged" : "media_not_inspected",
+      details: metadataFlagged
+        ? "تم حجز الفيديو لأن العنوان أو الوصف يحتوي على مؤشر يحتاج مراجعة المدير."
+        : "لم يكتمل فحص الفيديو الفعلي أو لم تتوفر شروط النشر التلقائي.",
+    };
+    let moderationCheckedAt: string | null = null;
+
+    // Automatic publication is restricted to direct media with an explicit reusable license.
+    // YouTube page URLs and unverified licenses remain pending for human review.
+    if (!metadataFlagged && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
+      try {
+        const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description);
+        moderationProvider = "Google Gemini API (gemini-2.5-flash-lite)";
+        moderationCheckedAt = new Date().toISOString();
+        moderationResult = { ...decision, decision: decision.safe && decision.confidence >= 0.99 &&
+          decision.concerns.length === 0 ? "auto_approved" : "review" };
+        if (decision.safe && decision.confidence >= 0.99 && decision.concerns.length === 0) {
+          status = "published";
+        }
+      } catch (e) {
+        moderationResult = {
+          decision: "review",
+          reason: "moderation_unavailable",
+          details: e instanceof Error ? e.message.slice(0, 300) : "تعذر إكمال الفحص",
+        };
+      }
+    } else if (!Deno.env.get("GEMINI_API_KEY")) {
+      moderationResult = { decision: "review", reason: "gemini_key_missing",
+        details: "لم يتم ضبط مفتاح Gemini على خادم Supabase." };
+    } else if (!candidate.licenseApproved) {
+      moderationResult = { decision: "review", reason: "reuse_rights_unverified",
+        details: "حقوق إعادة الاستخدام لم يتم تأكيدها آلياً." };
+    }
+
     const { error } = await db.from("videos").insert({
       title: candidate.title.slice(0, 180),
       description: [candidate.description, `المصدر: ${candidate.source}`].filter(Boolean).join("\n\n").slice(0, 4000),
       category: candidate.category,
       language: candidate.language ?? "غير محددة",
       video_url: candidate.url,
-      status: "pending",
+      status,
+      moderation_provider: moderationProvider,
+      moderation_result: moderationResult,
+      moderation_checked_at: moderationCheckedAt,
       allow_comments: false,
       created_by: actorUserId,
     });
     if (error) skipped.push({ title: candidate.title, reason: "تعذر حفظ المرشح في قاعدة البيانات" });
-    else imported.push({ title: candidate.title, category: candidate.category, source: candidate.source });
+    else imported.push({ title: candidate.title, category: candidate.category, source: candidate.source, status });
   }
 
   for (const section of sections) {
@@ -236,7 +407,7 @@ Deno.serve(async (req) => {
         ].filter(Boolean).join("\n");
         await saveCandidate({
           title, description: [clean(ext.ImageDescription?.value, 900), attribution].filter(Boolean).join("\n\n"),
-          category: section.category, url: direct as string, source: "Wikimedia Commons",
+          category: section.category, url: direct as string, source: "Wikimedia Commons", licenseApproved: true,
         });
       }
     } catch (e) {
@@ -267,7 +438,7 @@ Deno.serve(async (req) => {
             clean(doc.description, 1200), `المؤلف: ${clean(doc.creator, 250)}`,
             `الرخصة: ${licenseUrl}`, `صفحة المصدر: https://archive.org/details/${identifier}`,
           ].filter(Boolean).join("\n"),
-          category: section.category, url: direct, source: "Internet Archive",
+          category: section.category, url: direct, source: "Internet Archive", licenseApproved: true,
         });
       }
     } catch (e) {
@@ -302,8 +473,8 @@ Deno.serve(async (req) => {
     sources: ["YouTube Data API", "Wikimedia Commons", "Internet Archive", "NASA (للموضوعات العلمية ذات الصلة)"],
     sections: sections.map((s) => s.category), imported_count: imported.length, imported,
     skipped_count: skipped.length, skipped: skipped.slice(0, 40),
-    moderation: "All discovered items are pending. Admin must review the complete video, audio, thumbnail, age suitability and reuse rights before publishing.",
+    moderation: "Eligible directly licensed MP4/WebM candidates are checked by Gemini; only clear high-confidence passes may publish automatically. All uncertain, unsupported, unlicensed, YouTube-page, failed or flagged candidates stay pending for admin review.",
     trigger: isScheduledRun ? "scheduled" : "admin",
-    notice: "Search metadata and reuse licenses do not establish child-safety. Automated content moderation is not yet integrated.",
+    notice: "Gemini screening is an imperfect automated triage, not a safety guarantee. Video API sampling may miss brief events; uncertain cases remain pending and admin reporting/review remains necessary.",
   });
 });
