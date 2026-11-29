@@ -14,6 +14,7 @@ drop policy if exists "admins manage membership requests" on public.membership_r
 create policy "admins manage membership requests" on public.membership_requests
   for all to authenticated using (public.is_shaghaf_admin())
   with check (public.is_shaghaf_admin());
+grant select on table public.membership_requests to authenticated;
 
 create or replace function public.submit_shaghaf_join_request(
   p_display_name text,
@@ -56,6 +57,7 @@ alter table public.shaghaf_video_views enable row level security;
 drop policy if exists "admins read shaghaf video views" on public.shaghaf_video_views;
 create policy "admins read shaghaf video views" on public.shaghaf_video_views
   for select to authenticated using (public.is_shaghaf_admin());
+grant select on table public.shaghaf_video_views to authenticated;
 
 create or replace function public.record_shaghaf_video_view(
   p_content_url text,
