@@ -239,6 +239,16 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       if (payload is! Map || payload['success'] != true || payload['videos'] is! List) {
         throw StateError('YouTube search returned an unexpected response');
       }
+      if (payload['blocked'] == true) {
+        if (mounted) {
+          setState(() {
+            remoteVideos = [];
+            connected = true;
+            connectionMessage = (payload['message'] ?? 'تم رفض البحث لأن الموضوع غير مناسب لسياسة الأمان في شغف.').toString();
+          });
+        }
+        return;
+      }
       final found = (payload['videos'] as List).map<ShaghafVideo>((item) {
         final data = Map<String, dynamic>.from(item as Map);
         final id = (data['videoId'] ?? '').toString().trim();
