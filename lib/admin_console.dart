@@ -341,10 +341,10 @@ class _VideoAdminState extends State<_VideoAdmin> {
 
   bool _metadataLooksUnsafe(String value) {
     final normalized = value.toLowerCase()
-        .replaceAll(RegExp(r'[\\u064B-\\u065F\\u0670]'), '')
+        .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
         .replaceAll(RegExp(r'[أإآ]'), 'ا')
         .replaceAll('ة', 'ه')
-        .replaceAll(RegExp(r'\\s+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     const blocked = <String>[
       'porn', 'xxx', 'adult only', 'nude', 'naked', 'sexy', 'seductive',
