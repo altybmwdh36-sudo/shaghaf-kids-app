@@ -289,6 +289,24 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted && count != null) setState(() => _subscriberCount = count);
   }
 
+  Future<void> _showBlockedSearchWarning() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.shield_outlined, color: Colors.red, size: 34),
+        title: const Text('تنبيه من منصة شغف'),
+        content: const Text(
+          'تم إيقاف هذا البحث لأنه يتضمن كلمات أو عبارات تقود إلى محتوى مخالف أو غير مناسب. '
+          'تحظر شغف البحث عن العري والمحتوى الجنسي والإيحائي والاحتيال والعنف الصادم. '
+          'اختر موضوعاً تعليمياً أو دينياً أو أخلاقياً أو إبداعياً.',
+          textAlign: TextAlign.right,
+        ),
+        actions: [FilledButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('فهمت'))],
+      ),
+    );
+  }
+
   Future<void> _toggleVoiceSearch() async {
     if (_listening) {
       await _speech.stop();
@@ -314,6 +332,10 @@ class _HomeScreenState extends State<HomeScreen> {
         if (!mounted) return;
         setState(() => query = result.recognizedWords);
         if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
+          if (isShaghafBlockedSearch(result.recognizedWords)) {
+            _showBlockedSearchWarning();
+            return;
+          }
           setState(() => tab = 1);
         }
       },
@@ -464,7 +486,14 @@ class _HomeScreenState extends State<HomeScreen> {
         Padding(padding: const EdgeInsets.fromLTRB(14,14,14,8),
           child: Row(children: [
             Expanded(child: TextField(
-              onSubmitted: (v) { if (v.trim().isNotEmpty) setState(() => tab = 1); },
+              onSubmitted: (v) {
+                if (v.trim().isEmpty) return;
+                if (isShaghafBlockedSearch(v)) {
+                  _showBlockedSearchWarning();
+                  return;
+                }
+                setState(() { query = v.trim(); tab = 1; });
+              },
               onChanged: (v) => setState(() => query = v),
               decoration: InputDecoration(hintText: 'ابحث بالكتابة أو اضغط الميكروفون...',
                 prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white,
