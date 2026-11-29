@@ -64,6 +64,19 @@ Future<void> submitShaghafJoinRequest(String displayName) async {
   });
 }
 
+/// Public total of approved Shaghaf subscribers.
+Future<int?> fetchShaghafSubscriberCount() async {
+  try {
+    final ready = await initializeShaghafBackend();
+    if (!ready) return null;
+    final result = await Supabase.instance.client.rpc('get_shaghaf_subscriber_count');
+    if (result is int) return result;
+    return int.tryParse(result.toString());
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Count one view per installation per video per calendar day.
 Future<void> recordShaghafVideoView(String contentUrl) async {
   if (contentUrl.trim().isEmpty) return;
