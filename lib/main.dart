@@ -75,6 +75,12 @@ class _ShaghafAppState extends State<ShaghafApp> {
     // Until SMS/email delivery is configured, restore the locally registered member
     // without presenting a non-working OTP screen on every launch.
     restoredName ??= (localName != null && localName.trim().isNotEmpty) ? localName : null;
+    if (restoredName != null) {
+      final memberName = restoredName;
+      unawaited(initializeShaghafBackend().then((ready) async {
+        if (ready) await submitShaghafJoinRequest(memberName);
+      }).catchError((_) {}));
+    }
     if (mounted) {
       setState(() {
         name = restoredName;
