@@ -484,7 +484,10 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           children: categories.map((c) => Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
             child: ChoiceChip(label: Text(c), selected: category == c,
-              onSelected: (_) => setState(() => category = c)))).toList())),
+              onSelected: (_) {
+                setState(() => category = c);
+                unawaited(recordShaghafBrowseEvent('category_browse', category: c));
+              }))).toList())),
         Expanded(child: visibleItems.isEmpty
           ? const Center(child: Text('لا توجد نتائج مطابقة'))
           : ListView.builder(padding: const EdgeInsets.all(12), itemCount: visibleItems.length,
