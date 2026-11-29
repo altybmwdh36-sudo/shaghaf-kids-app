@@ -91,11 +91,14 @@ class _ShaghafAppState extends State<ShaghafApp> {
   }
 
   Future<void> _login(String memberName) async {
+    final ready = await initializeShaghafBackend();
+    // When Supabase is configured, complete the subscriber insert before
+    // entering the app. If offline/unconfigured, keep local access and sync
+    // the registration on the next launch when the backend is reachable.
+    if (ready) await submitShaghafJoinRequest(memberName);
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('shaghaf_member_name', memberName.trim());
-    unawaited(initializeShaghafBackend().then((ready) async {
-      if (ready) await submitShaghafJoinRequest(memberName);
-    }).catchError((_) {}));
     if (mounted) setState(() => name = memberName.trim());
   }
 
