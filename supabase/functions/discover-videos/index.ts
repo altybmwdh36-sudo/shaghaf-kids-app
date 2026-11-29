@@ -240,22 +240,46 @@ Deno.serve(async (req) => {
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
-  const requested = Array.isArray(body.categories)
-    ? body.categories.filter((v): v is string => typeof v === "string") : [];
-  if (requested.length > 10) {
-    return json({ error: "اختر عشرة أقسام كحد أقصى في عملية البحث الواحدة." }, 400);
-  }
-  const topic = clean(body.topic, 180);
-  if (requested.length === 0 && !topic) {
-    return json({ error: "اختر قسماً واحداً على الأقل أو اكتب موضوع البحث." }, 400);
-  }
-  const sections: Section[] = requested.map((name) => SECTIONS[name]).filter(Boolean);
-  if (topic) sections.push({ category: clean(body.topic_category, 100) || topic, terms: topic });
-  if (!sections.length) return json({ error: "لا توجد أقسام بحث معروفة." }, 400);
-
   const db = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  // The manager's saved approvals are the single source of truth for discovery.
+  const { data: setting, error: settingError } = await db.from("app_settings")
+    .select("value").eq("key", "discovery_approved_categories").maybeSingle();
+  if (settingError) {
+    return json({ error: "تعذر قراءة موافقات الأقسام من app_settings.", details: settingError.message }, 500);
+  }
+  const rawApproved = setting?.value && typeof setting.value === "object"
+    ? (setting.value as Record<string, unknown>).categories : [];
+  const approvedCategories = Array.isArray(rawApproved)
+    ? [...new Set(rawApproved.filter((v): v is string => typeof v === "string").map((v) => clean(v, 100)).filter(Boolean))]
+    : [];
+
+  const requested = Array.isArray(body.categories)
+    ? [...new Set(body.categories.filter((v): v is string => typeof v === "string").map((v) => clean(v, 100)).filter(Boolean))]
+    : [];
+  const topic = clean(body.topic, 180);
+  const selectedCategories = isScheduledRun ? approvedCategories
+    : requested.filter((name) => approvedCategories.includes(name));
+  if (requested.some((name) => !approvedCategories.includes(name))) {
+    return json({ error: "بعض الأقسام المطلوبة غير معتمدة من المدير. احفظ موافقة القسم أولاً." }, 403);
+  }
+  if (!selectedCategories.length && !topic) {
+    return json({ error: "لا توجد أقسام معتمدة للنشر التلقائي. اختر الأقسام واحفظ موافقة المدير أولاً." }, 400);
+  }
+  const sections: Section[] = selectedCategories.map((name) =>
+    SECTIONS[name] ?? { category: name, terms: name }
+  );
+  // Free-text searches are discovery-only; they cannot bypass category approval.
+  if (topic) {
+    const topicCategory = clean(body.topic_category, 100);
+    if (!topicCategory || !approvedCategories.includes(topicCategory)) {
+      return json({ error: "البحث الحر لا ينشر تلقائياً إلا عند ربطه بقسم معتمد من المدير." }, 403);
+    }
+    sections.push({ category: topicCategory, terms: topic });
+  }
+  if (!sections.length) return json({ error: "لا توجد أقسام بحث معروفة." }, 400);
   const imported: Array<{ title: string; category: string; source: string; status: string }> = [];
   const skipped: Array<{ title: string; reason: string }> = [];
   const seen = new Set<string>();
@@ -283,26 +307,18 @@ Deno.serve(async (req) => {
     };
     let moderationCheckedAt: string | null = null;
 
-    // YouTube candidates have already passed YouTube strict SafeSearch, embeddable,
-    // age-rating and region checks above. Publish clean platform-screened results;
-    // only metadata flags are held for review. Direct files still require Gemini
-    // inspection and an explicit reusable license before automatic publication.
-    if (!metadataFlagged && candidate.platformSafe === true && candidate.source === "YouTube Data API") {
-      status = "published";
-      moderationProvider = "YouTube Data API strict SafeSearch + metadata checks";
-      moderationCheckedAt = new Date().toISOString();
-      moderationResult = {
-        decision: "platform_screened",
-        details: "اجتاز الفيديو فلاتر YouTube SafeSearch الصارمة وفحص قابلية التضمين والعمر والمنطقة وفحص العنوان والوصف. تظل إمكانية الإبلاغ والمراجعة متاحة.",
-      };
-    } else if (!metadataFlagged && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
+    // Automatic publication is limited to manager-approved categories AND
+    // direct media that Gemini inspected successfully with very high confidence.
+    // YouTube search metadata alone never proves the actual video/audio is safe.
+    const categoryApproved = approvedCategories.includes(candidate.category);
+    if (!metadataFlagged && categoryApproved && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
       try {
         const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description);
         moderationProvider = "Google Gemini API (gemini-2.5-flash-lite)";
         moderationCheckedAt = new Date().toISOString();
         moderationResult = { ...decision, decision: decision.safe && decision.confidence >= 0.99 &&
           decision.concerns.length === 0 ? "auto_approved" : "review" };
-        if (decision.safe && decision.confidence >= 0.99 && decision.concerns.length === 0) {
+        if (categoryApproved && decision.safe && decision.confidence >= 0.99 && decision.concerns.length === 0) {
           status = "published";
         }
       } catch (e) {
@@ -338,7 +354,8 @@ Deno.serve(async (req) => {
   }
 
   for (const section of sections) {
-    // Fetch YouTube candidates for this topic. Clean results that pass strict platform checks and metadata screening are published automatically; flagged or uncertain candidates are held for admin review.
+    // YouTube search results are imported as pending candidates only: API metadata
+    // and SafeSearch cannot inspect every frame/audio segment of the actual video.
     const youtubeKey = Deno.env.get("YOUTUBE_API_KEY");
     if (youtubeKey) {
       try {
@@ -372,13 +389,13 @@ Deno.serve(async (req) => {
             const title = clean(item?.snippet?.title, 180);
             const description = clean(item?.snippet?.description, 1200);
             if (!safeIds.has(id) || !title) continue;
-            // Keep metadata-flagged candidates in pending status for administrator review.
-            // saveCandidate applies the same flag and never auto-publishes them.
+            // YouTube page URLs cannot be inspected as direct media by Gemini here;
+            // they remain pending for administrator review.
             await saveCandidate({
               title, description, category: section.category,
               url: `https://www.youtube.com/watch?v=${id}`,
               language: "العربية أو متعددة اللغات", source: "YouTube Data API",
-              platformSafe: true,
+              platformSafe: false,
             });
           }
         }
@@ -489,7 +506,8 @@ Deno.serve(async (req) => {
     sources: ["YouTube Data API", "Wikimedia Commons", "Internet Archive", "NASA (للموضوعات العلمية ذات الصلة)"],
     sections: sections.map((s) => s.category), imported_count: imported.length, imported,
     skipped_count: skipped.length, skipped: skipped.slice(0, 40),
-    moderation: "Eligible directly licensed MP4/WebM candidates are checked by Gemini; only clear high-confidence passes may publish automatically. All uncertain, unsupported, unlicensed, YouTube-page, failed or flagged candidates stay pending for admin review.",
+    approved_categories: approvedCategories,
+    moderation: "Only candidates in manager-approved categories with explicit reuse rights and a successful Gemini inspection at confidence >= 0.99 and no concerns can auto-publish. YouTube page results, uncertain, unsupported, unlicensed, failed or flagged candidates remain pending for admin review.",
     trigger: isScheduledRun ? "scheduled" : "admin",
     notice: "Gemini screening is an imperfect automated triage, not a safety guarantee. Video API sampling may miss brief events; uncertain cases remain pending and admin reporting/review remains necessary.",
   });
