@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:video_player/video_player.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -50,19 +51,11 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   static const int _pageSize = 30;
   bool connected = false;
   String? connectionMessage;
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  bool _speechAvailable = false;
+  bool _listening = false;
   Timer? _connectionRetryTimer;
   final Set<String> _recentFeedUrls = <String>{};
-  int _feedTopicIndex = 0;
-  static const List<String> _freshTopics = <String>[
-    'علوم وفضاء واكتشافات مبسطة للأطفال',
-    'اختراعات وتجارب علمية آمنة للأطفال',
-    'تعلم مهارات جديدة واللغة العربية للأطفال',
-    'قصص ملهمة عن العلماء والناجحين للأطفال',
-    'الطبيعة والحيوانات والبيئة للأطفال',
-    'رياضيات وذكاء وألغاز تعليمية للأطفال',
-    'تاريخ وحضارات ومعالم العالم للأطفال',
-    'فن ورسم وإبداع وأشغال يدوية للأطفال',
-  ];
 
   @override
   void initState() {
@@ -70,6 +63,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     WidgetsBinding.instance.addObserver(this);
     query = widget.initialQuery;
     searchController.text = query;
+    unawaited(_initializeVoiceSearch());
+    unawaited(recordShaghafBrowseEvent('feed_open'));
     _restoreSavedVideos();
     _restoreFeedHistory();
     refreshOnlineVideos();
@@ -91,8 +86,41 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _connectionRetryTimer?.cancel();
+    _speech.stop();
     searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _initializeVoiceSearch() async {
+    try {
+      final available = await _speech.initialize(
+        onStatus: (status) { if (mounted) setState(() => _listening = status == 'listening'); },
+        onError: (_) { if (mounted) setState(() => _listening = false); },
+      );
+      if (mounted) setState(() => _speechAvailable = available);
+    } catch (_) { if (mounted) setState(() => _speechAvailable = false); }
+  }
+
+  Future<void> _toggleVoiceSearch() async {
+    if (_listening) { await _speech.stop(); if (mounted) setState(() => _listening = false); return; }
+    if (!_speechAvailable) await _initializeVoiceSearch();
+    if (!_speechAvailable) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('البحث الصوتي غير متاح على هذا الجهاز حالياً.')));
+      return;
+    }
+    await _speech.listen(
+      localeId: 'ar',
+      listenFor: const Duration(seconds: 25),
+      pauseFor: const Duration(seconds: 3),
+      onResult: (result) {
+        if (!mounted) return;
+        final words = result.recognizedWords.trim();
+        searchController.value = TextEditingValue(text: words, selection: TextSelection.collapsed(offset: words.length));
+        setState(() => query = words);
+        if (result.finalResult && words.length >= 2) searchYouTube(words);
+      },
+    );
+    if (mounted) setState(() => _listening = true);
   }
 
   bool isYouTubeSearch = false;
@@ -105,7 +133,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     _recentFeedUrls
       ..clear()
       ..addAll(prefs.getStringList('shaghaf_recent_feed_urls') ?? <String>[]);
-    _feedTopicIndex = prefs.getInt('shaghaf_feed_topic_index') ?? 0;
   }
 
   Future<void> _rememberFeedVideo(String url) async {
@@ -119,37 +146,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('shaghaf_recent_feed_urls', _recentFeedUrls.toList());
-  }
-
-  Future<List<ShaghafVideo>> _fetchFreshSuggestions(SupabaseClient client) async {
-    final topic = _freshTopics[_feedTopicIndex % _freshTopics.length];
-    _feedTopicIndex = (_feedTopicIndex + 1) % _freshTopics.length;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('shaghaf_feed_topic_index', _feedTopicIndex);
-    final response = await client.functions.invoke(
-      'youtube-search',
-      body: {'q': topic, 'category': 'اكتشافات شغف', 'maxResults': 10},
-    );
-    final payload = response.data;
-    if (payload is! Map || payload['success'] != true || payload['videos'] is! List) {
-      return <ShaghafVideo>[];
-    }
-    return (payload['videos'] as List).map<ShaghafVideo>((item) {
-      final data = Map<String, dynamic>.from(item as Map);
-      final id = (data['videoId'] ?? '').toString().trim();
-      final url = (data['url'] ?? data['watchUrl'] ??
-          (id.isEmpty ? '' : 'https://www.youtube.com/watch?v=$id')).toString();
-      return ShaghafVideo(
-        title: (data['title'] ?? '').toString(),
-        description: (data['description'] ?? '').toString(),
-        category: (data['category'] ?? 'متنوع').toString(),
-        thumbnail: (data['thumbnail'] ??
-            (id.isEmpty ? '' : 'https://img.youtube.com/vi/$id/hqdefault.jpg')).toString(),
-        videoUrl: url,
-        sourceName: (data['channelTitle'] ?? 'YouTube').toString(),
-      );
-    }).where((video) => video.title.isNotEmpty &&
-        video.youtubeId != null && !_recentFeedUrls.contains(video.videoUrl)).toList();
   }
 
   Future<void> _restoreSavedVideos() async {
@@ -214,76 +210,113 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     await Share.share(message, subject: video.title);
   }
 
+  bool _blockedWarningShown = false;
+  int _categoryPriority(String category) {
+    if (const {'القرآن الكريم','تحفيظ القرآن والتجويد','الدين والأخلاق',
+      'قصص الأنبياء والصالحين','قصص النساء والصالحات'}.contains(category)) return 0;
+    if (const {'التربية والقيم والأسرة','مهارات الحياة للفتيات',
+      'تعليم الأطفال والكرتون الهادف','الطبخ','الخياطة'}.contains(category)) return 1;
+    if (const {'التعليم والمعرفة','التحفيز والدراسة','المشاريع والابتكار',
+      'الاختراعات والهندسة','العلوم والاكتشاف'}.contains(category)) return 2;
+    if (const {'الأخبار اليومية الموثوقة','ترندات اليوم المفيدة'}.contains(category)) return 3;
+    if (const {'الفكاهة النظيفة','الطبيعة والوثائقيات'}.contains(category)) return 4;
+    return 4;
+  }
+
+
+  Future<void> _showBlockedSearchWarning() async {
+    if (!mounted || _blockedWarningShown) return;
+    _blockedWarningShown = true;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.shield_outlined, color: Colors.red, size: 34),
+        title: const Text('تنبيه من منصة شغف'),
+        content: const Text(
+          'تعذر تنفيذ هذا البحث لأنه يتضمن كلمات أو عبارات تقود إلى محتوى مخالف أو غير مناسب. '
+          'تحافظ منصة شغف على بيئة آمنة ومحترمة للأطفال والعائلات، وتحظر البحث عن العري والمحتوى الجنسي والإيحائي والاحتيال والعنف الصادم. '
+          'يرجى اختيار موضوع تعليمي أو ديني أو أخلاقي أو إبداعي.',
+          textAlign: TextAlign.right,
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('فهمت'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Members search only videos that have passed Shaghaf's admin review.
   Future<void> searchYouTube(String searchTerm) async {
     final term = searchTerm.trim();
     if (term.isEmpty || loadingRemote) return;
+    if (isShaghafBlockedSearch(term)) {
+      await _showBlockedSearchWarning();
+      return;
+    }
+    _blockedWarningShown = false;
+    unawaited(recordShaghafBrowseEvent('search', category: 'بحث الفيديوهات'));
     setState(() {
       query = term;
       loadingRemote = true;
-      isYouTubeSearch = true;
+      isYouTubeSearch = false;
       connectionMessage = null;
       remoteVideos = [];
     });
     try {
-      if (!shaghafBackendReady && shaghafBackendConfigured) {
-        await initializeShaghafBackend();
-      }
-      if (!shaghafBackendReady) {
-        throw StateError('Shaghaf backend is not ready');
-      }
-      final response = await Supabase.instance.client.functions.invoke(
-        'youtube-search',
-        body: {'q': term, 'category': 'عام', 'maxResults': 10},
-      );
-      final payload = response.data;
-      if (payload is! Map || payload['success'] != true || payload['videos'] is! List) {
-        throw StateError('YouTube search returned an unexpected response');
-      }
-      if (payload['blocked'] == true) {
-        if (mounted) {
-          setState(() {
-            remoteVideos = [];
-            connected = true;
-            connectionMessage = (payload['message'] ?? 'تم رفض البحث لأن الموضوع غير مناسب لسياسة الأمان في شغف.').toString();
-          });
-        }
-        return;
-      }
-      final found = (payload['videos'] as List).map<ShaghafVideo>((item) {
-        final data = Map<String, dynamic>.from(item as Map);
-        final id = (data['videoId'] ?? '').toString().trim();
-        final url = (data['url'] ?? data['watchUrl'] ?? data['videoUrl'] ??
-          data['embedUrl'] ?? (id.isEmpty ? '' : 'https://www.youtube.com/watch?v=$id')).toString();
+      if (!shaghafBackendReady && shaghafBackendConfigured) await initializeShaghafBackend();
+      if (!shaghafBackendReady) throw StateError('Shaghaf backend is not ready');
+      final rows = await Supabase.instance.client.rpc('search_published_videos', params: {
+        'p_query': term, 'p_category': null, 'p_limit': _pageSize, 'p_offset': 0,
+      }) as List<dynamic>;
+      final found = rows.map<ShaghafVideo>((row) {
+        final data = Map<String, dynamic>.from(row as Map);
+        final url = (data['video_url'] ?? '').toString().trim();
+        final youtubeId = YoutubePlayer.convertUrlToId(url);
         return ShaghafVideo(
           title: (data['title'] ?? '').toString(),
           description: (data['description'] ?? '').toString(),
-          category: (data['category'] ?? 'نتائج YouTube').toString(),
-          thumbnail: (data['thumbnail'] ?? (id.isEmpty ? '' : 'https://img.youtube.com/vi/$id/hqdefault.jpg')).toString(),
+          category: (data['category'] ?? 'متنوع').toString(),
+          thumbnail: youtubeId == null ? '' : 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg',
           videoUrl: url,
-          sourceName: (data['channelTitle'] ?? 'YouTube').toString(),
+          sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString(),
         );
-      }).where((v) => v.title.isNotEmpty && v.youtubeId != null).toList();
-      if (mounted) {
-        setState(() {
-          remoteVideos = found;
-          connected = true;
-          connectionMessage = found.isEmpty ? 'لم يعثر YouTube على نتائج لهذا البحث. جرّب عبارة أخرى.' : 'نتائج البحث من YouTube • راجع المحتوى قبل اعتماده للنشر.';
-        });
-      }
+      }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://') &&
+          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
+      found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
+      if (mounted) setState(() {
+        remoteVideos = found;
+        hasMoreRemote = rows.length == _pageSize;
+        connected = true;
+        connectionMessage = found.isEmpty
+          ? 'لا توجد فيديوهات منشورة ومراجعة تطابق هذا البحث حالياً.'
+          : 'هذه نتائج منشورة بعد مراجعة شغف.';
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          connected = false;
-          connectionMessage = 'تعذّر البحث في YouTube: ${e is FunctionException ? e.details : e.runtimeType}';
-        });
-      }
+      if (mounted) setState(() {
+        connected = false;
+        connectionMessage = 'تعذّر البحث في فيديوهات شغف: ' + (e is PostgrestException ? e.message : e.runtimeType.toString());
+      });
     } finally {
       if (mounted) setState(() => loadingRemote = false);
     }
   }
-
   Future<void> refreshOnlineVideos({bool loadMore = false}) async {
     if (loadingRemote) return;
+    if (query.trim().isNotEmpty && isShaghafBlockedSearch(query)) {
+      if (mounted) setState(() {
+        remoteVideos = [];
+        hasMoreRemote = false;
+        connected = true;
+        connectionMessage = 'تم إيقاف البحث لحماية مستخدمي منصة شغف.';
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_showBlockedSearchWarning());
+      });
+      return;
+    }
     if (mounted) {
       setState(() {
         loadingRemote = true;
@@ -343,35 +376,22 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       }).where((video) =>
           video.title.isNotEmpty &&
           video.videoUrl.startsWith('https://') &&
+          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
           (query.trim().isEmpty ||
               '${video.title} ${video.description} ${video.category}'
                   .toLowerCase().contains(query.trim().toLowerCase()))).toList();
+      libraryItems.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
 
-      // Rotate educational discovery topics on every fresh feed load.
-      // Recently opened videos are temporarily excluded from the home feed.
-      var items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
-      var feedError = false;
-      if (query.trim().isEmpty && !loadMore) {
-        try {
-          final fresh = await _fetchFreshSuggestions(client);
-          final known = items.map((v) => v.videoUrl).toSet();
-          items = [...fresh.where((v) => known.add(v.videoUrl)), ...items];
-        } catch (_) {
-          feedError = items.isEmpty;
-        }
-      }
+      // Only approved database videos are available to members.
+      final items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
 
       if (mounted) {
         setState(() {
           remoteVideos = loadMore ? [...remoteVideos, ...items] : items;
           hasMoreRemote = rows.length == _pageSize;
-          connected = !feedError;
+          connected = true;
           if (remoteVideos.isEmpty) {
-            connectionMessage = feedError
-                ? 'تعذّر تحميل المقترحات المباشرة. تأكد من نشر دالة youtube-search في Supabase.'
-                : 'لا توجد فيديوهات منشورة أو مقترحات متاحة حالياً. جرّب البحث المباشر.';
-          } else if (libraryItems.isEmpty) {
-            connectionMessage = 'مقترحات مباشرة من YouTube • افحص ملاءمة الفيديو قبل المشاهدة.';
+            connectionMessage = 'لا توجد فيديوهات منشورة ومراجعة حالياً. سيظهر المحتوى بعد اعتماده من إدارة شغف.';
           }
         });
       }
@@ -436,7 +456,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('اكتشف وشاهد', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 5),
-                Text(connected ? 'فيديوهات ومقترحات عبر الإنترنت' : 'اكتشف فيديوهات شغف عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
+                Text(connected ? 'فيديوهات منشورة ومراجعة من شغف' : 'اكتشف المحتوى المفيد عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
                 if (loadingRemote) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
                 if (connectionMessage != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(connectionMessage!, style: const TextStyle(color: Colors.orange, fontSize: 12))),
                 const SizedBox(height: 12),
@@ -447,12 +467,20 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                 const SizedBox(height: 14),
                 TextField(
                   controller: searchController,
-                  onChanged: (value) => setState(() => query = value),
+                  onChanged: (value) => setState(() { query = value; _blockedWarningShown = false; }),
                   onSubmitted: (value) => searchYouTube(value),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: 'ابحث مباشرة في YouTube...' , prefixIcon: const Icon(Icons.search),
-                    suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => searchYouTube(searchController.text)),
+                    hintText: 'ابحث في فيديوهات شغف المنشورة...' , prefixIcon: const Icon(Icons.search),
+                    suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                        tooltip: _listening ? 'إيقاف البحث الصوتي' : 'البحث بالصوت',
+                        onPressed: _toggleVoiceSearch,
+                        icon: Icon(_listening ? Icons.mic : Icons.mic_none,
+                          color: _listening ? Colors.red : _green),
+                      ),
+                      IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => searchYouTube(searchController.text)),
+                    ]),
                     filled: true, fillColor: Colors.white,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                   ),
@@ -480,6 +508,15 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                                   errorBuilder: (_, __, ___) => Container(color: const Color(0xFF102C43), child: const Icon(Icons.public, color: Colors.white, size: 64))),
                           Container(color: Colors.black.withValues(alpha: 0.16)),
                           const Center(child: CircleAvatar(radius: 30, backgroundColor: Colors.white, child: Icon(Icons.play_arrow_rounded, size: 42, color: _green))),
+                          Positioned(top: 10, left: 10, child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                            decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(20)),
+                            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.swipe_up_rounded, color: Colors.white, size: 16),
+                              SizedBox(width: 4),
+                              Text('اسحب للتقليب', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                            ]),
+                          )),
                           Positioned(bottom: 10, right: 10, child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                             decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(6)),
@@ -526,10 +563,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               ),
             )),
           if (videos.isEmpty)
-            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isYouTubeSearch ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة حالياً. ابحث في YouTube من مربع البحث أعلاه.')))),
+            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isYouTubeSearch ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة ومراجعة حالياً. نعمل على إثراء شغف بالمحتوى المفيد والآمن.')))),
           const SliverToBoxAdapter(child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 22),
-            child: Text('تُعرض المقترحات المباشرة من YouTube للاختبار. قد لا تكفي بيانات العنوان والوصف للحكم على ملاءمة كل فيديو؛ راجع المحتوى قبل اعتماده للأطفال.',
+            child: Text('تعرض شغف الفيديوهات التي اجتازت المراجعة واعتمدتها الإدارة. نرحب بالإبلاغ عن أي محتوى غير مناسب للمساعدة في حماية المجتمع.',
               textAlign: TextAlign.center, style: TextStyle(color: Colors.black54, fontSize: 12, height: 1.5)),
           )),
         ],
@@ -590,7 +627,7 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
   @override
   void initState() {
     super.initState();
-    unawaited(recordShaghafVideoView(widget.video.videoUrl));
+    unawaited(recordShaghafVideoView(widget.video.videoUrl, category: widget.video.category));
     initializeVideo();
   }
 
@@ -639,6 +676,9 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
             child: Row(children: [
               const Icon(Icons.play_circle, color: Colors.white), const SizedBox(width: 8),
               const Expanded(child: Text('مشغّل شغف', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+              const Icon(Icons.swap_vert_rounded, color: Colors.white70, size: 20),
+              const SizedBox(width: 4),
+              const Text('اسحب للتالي', style: TextStyle(color: Colors.white70, fontSize: 11)),
               IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white)),
             ]),
           ),

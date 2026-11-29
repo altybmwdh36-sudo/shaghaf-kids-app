@@ -7,6 +7,7 @@ import 'device_guard.dart';
 import 'backend.dart';
 import 'media_hub.dart';
 import 'member_settings.dart';
+import 'admin_console.dart';
 import 'experience_hub.dart';
 
 Future<void> main() async {
@@ -90,11 +91,14 @@ class _ShaghafAppState extends State<ShaghafApp> {
   }
 
   Future<void> _login(String memberName) async {
+    final ready = await initializeShaghafBackend();
+    // When Supabase is configured, complete the subscriber insert before
+    // entering the app. If offline/unconfigured, keep local access and sync
+    // the registration on the next launch when the backend is reachable.
+    if (ready) await submitShaghafJoinRequest(memberName);
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('shaghaf_member_name', memberName.trim());
-    unawaited(initializeShaghafBackend().then((ready) async {
-      if (ready) await submitShaghafJoinRequest(memberName);
-    }).catchError((_) {}));
     if (mounted) setState(() => name = memberName.trim());
   }
 
@@ -228,9 +232,9 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 20),
             FilledButton(
               onPressed: saving ? null : continueToApp,
-              child: Text(saving ? 'يرجى الانتظار...' : 'دخول مجاني')),
+              child: Text(saving ? 'جارٍ تسجيل اشتراكك...' : 'اشتراك مجاني')),
             const SizedBox(height: 12),
-            const Text('لن نطلب رقم هاتف أو بريدًا إلكترونيًا أو رمز تأكيد في هذه النسخة. يُحفظ الاسم على هذا الجهاز لتبقى مسجلاً عند فتح التطبيق لاحقًا.',
+            const Text('بالضغط على «اشتراك مجاني» يُسجَّل اسمك ضمن مشتركي منصة شغف ويُحتسب في عدّاد المشتركين عند اتصال الإنترنت. لا نطلب رقم هاتف أو بريدًا إلكترونيًا أو رمز تأكيد في هذه النسخة.',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Colors.black54, height: 1.5)),
           ]),
         ),
@@ -288,6 +292,24 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted && count != null) setState(() => _subscriberCount = count);
   }
 
+  Future<void> _showBlockedSearchWarning() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.shield_outlined, color: Colors.red, size: 34),
+        title: const Text('تنبيه من منصة شغف'),
+        content: const Text(
+          'تم إيقاف هذا البحث لأنه يتضمن كلمات أو عبارات تقود إلى محتوى مخالف أو غير مناسب. '
+          'تحظر شغف البحث عن العري والمحتوى الجنسي والإيحائي والاحتيال والعنف الصادم. '
+          'اختر موضوعاً تعليمياً أو دينياً أو أخلاقياً أو إبداعياً.',
+          textAlign: TextAlign.right,
+        ),
+        actions: [FilledButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('فهمت'))],
+      ),
+    );
+  }
+
   Future<void> _toggleVoiceSearch() async {
     if (_listening) {
       await _speech.stop();
@@ -313,6 +335,10 @@ class _HomeScreenState extends State<HomeScreen> {
         if (!mounted) return;
         setState(() => query = result.recognizedWords);
         if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
+          if (isShaghafBlockedSearch(result.recognizedWords)) {
+            unawaited(_showBlockedSearchWarning());
+            return;
+          }
           setState(() => tab = 1);
         }
       },
@@ -437,10 +463,17 @@ class _HomeScreenState extends State<HomeScreen> {
         flexibleSpace: Container(decoration: const BoxDecoration(
           gradient: LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft,
             colors: [Color(0xFF10245C), Color(0xFF1746B5), Color(0xFF294DA8)]))),
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        title: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: () {
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AdminConsoleScreen()))
+                .then((_) => _loadSubscriberCount());
+          },
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('✦ شَغَف ✦', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: Color(0xFFFFD166))),
           Text('أهلاً ${widget.memberName}  •  المشتركون: $_subscriberCount', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70)),
-        ]),
+          ]),
+        ),
         actions: [
           IconButton(tooltip: 'تسجيل الخروج', onPressed: widget.onLogout,
             icon: const Icon(Icons.logout_rounded)),
@@ -456,7 +489,14 @@ class _HomeScreenState extends State<HomeScreen> {
         Padding(padding: const EdgeInsets.fromLTRB(14,14,14,8),
           child: Row(children: [
             Expanded(child: TextField(
-              onSubmitted: (v) { if (v.trim().isNotEmpty) setState(() => tab = 1); },
+              onSubmitted: (v) {
+                if (v.trim().isEmpty) return;
+                if (isShaghafBlockedSearch(v)) {
+                  unawaited(_showBlockedSearchWarning());
+                  return;
+                }
+                setState(() { query = v.trim(); tab = 1; });
+              },
               onChanged: (v) => setState(() => query = v),
               decoration: InputDecoration(hintText: 'ابحث بالكتابة أو اضغط الميكروفون...',
                 prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white,
@@ -479,7 +519,10 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           children: categories.map((c) => Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
             child: ChoiceChip(label: Text(c), selected: category == c,
-              onSelected: (_) => setState(() => category = c)))).toList())),
+              onSelected: (_) {
+                setState(() => category = c);
+                unawaited(recordShaghafBrowseEvent('category_browse', category: c));
+              }))).toList())),
         Expanded(child: visibleItems.isEmpty
           ? const Center(child: Text('لا توجد نتائج مطابقة'))
           : ListView.builder(padding: const EdgeInsets.all(12), itemCount: visibleItems.length,

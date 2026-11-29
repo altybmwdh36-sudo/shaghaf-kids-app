@@ -10,13 +10,21 @@ const corsHeaders = {
 
 type Section = { category: string; terms: string; nasa?: string };
 const SECTIONS: Record<string, Section> = {
-  "التعليم والمعرفة": { category: "التعليم والمعرفة", terms: "educational learning mathematics science lessons", nasa: "science education Earth science" },
-  "التحفيز والدراسة": { category: "التحفيز والدراسة", terms: "study motivation student success learning inspiration" },
-  "الاختراعات والهندسة": { category: "الاختراعات والهندسة", terms: "inventions engineering technology robotics" , nasa: "engineering robotics technology invention" },
-  "الدين والأخلاق": { category: "الدين والأخلاق", terms: "Islam Islamic education morals values Quran" },
-  "قصص الأنبياء والصالحين": { category: "قصص الأنبياء والصالحين", terms: "prophets stories Islamic history righteous people" },
-  "القرآن الكريم": { category: "القرآن الكريم", terms: "Quran recitation Quran education" },
+  "القرآن الكريم": { category: "القرآن الكريم", terms: "Quran recitation tajweed memorization hifz Quran for children adults" },
+  "تحفيظ القرآن والتجويد": { category: "تحفيظ القرآن والتجويد", terms: "Quran memorization hifz tajweed revision recitation children adults" },
+  "الدين والأخلاق": { category: "الدين والأخلاق", terms: "Islam Islamic education faith worship morals values prophetic guidance" },
+  "قصص الأنبياء والصالحين": { category: "قصص الأنبياء والصالحين", terms: "prophets stories Islamic history righteous people lessons" },
+  "قصص النساء والصالحات": { category: "قصص النساء والصالحات", terms: "women in Quran righteous Muslim women women scholars role models Islamic history" },
+  "التربية والقيم والأسرة": { category: "التربية والقيم والأسرة", terms: "family education parenting good manners respect modesty personal hygiene values" },
+  "مهارات الحياة للفتيات": { category: "مهارات الحياة للفتيات", terms: "educational cooking sewing stitching crafts life skills girls women family skills" },
+  "تعليم الأطفال والكرتون الهادف": { category: "تعليم الأطفال والكرتون الهادف", terms: "educational cartoons children animation learning alphabet numbers science moral stories" },
+  "التعليم والمعرفة": { category: "التعليم والمعرفة", terms: "educational learning mathematics science lessons school curriculum" },
+  "التحفيز والدراسة": { category: "التحفيز والدراسة", terms: "study motivation student success learning inspiration exam preparation" },
+  "المشاريع والابتكار": { category: "المشاريع والابتكار", terms: "student projects innovation invention entrepreneurship maker education young inventors" },
+  "الاختراعات والهندسة": { category: "الاختراعات والهندسة", terms: "inventions engineering technology robotics coding electronics", nasa: "engineering robotics technology invention" },
   "العلوم والاكتشاف": { category: "العلوم والاكتشاف", terms: "science discovery nature space astronomy experiments", nasa: "space science nature astronomy" },
+  "الطبخ": { category: "الطبخ", terms: "educational cooking recipes food preparation kitchen skills healthy meals" },
+  "الخياطة": { category: "الخياطة", terms: "sewing stitching embroidery textile crafts beginner tutorial" },
   "الفكاهة النظيفة": { category: "الفكاهة النظيفة", terms: "family friendly clean comedy children funny educational" },
   "الطبيعة والوثائقيات": { category: "الطبيعة والوثائقيات", terms: "nature wildlife environment documentary", nasa: "Earth nature oceans atmosphere" },
 };
@@ -24,6 +32,23 @@ const SECTIONS: Record<string, Section> = {
 const clean = (value: unknown, max = 500) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim().slice(0, max) : "";
+
+const unsafeTerms = [
+  "porn", "xxx", "adult", "sex", "sexual", "adult only", "nude", "naked", "sexy", "seductive", "lingerie",
+  "اباحي", "اباحية", "جنسي", "جنسيه", "الجنس", "الجنسية", "جنس", "عري", "تعري", "صور فاضحه", "مقاطع فاضحه", "للكبار فقط", "محتوى للكبار",
+  "ايحاءات", "اغراء", "ملابس داخلية", "ملابس مثيره", "محتوى جنسي", "مقاطع جنسيه", "صور عاريه", "مقاطع عاريه", "مشاهد اباحيه", "افلام اباحيه", "افلام للكبار", "مشاهد ساخنه", "gore", "graphic violence", "torture", "beheading",
+  "دموي", "ذبح", "تعذيب", "إعدام", "guaranteed profit", "double your money",
+  "free money", "claim your prize", "investment guaranteed", "click this link",
+  "احتيال", "نصب", "ربح سريع", "روابط مشبوهه", "بطاقه بنكيه", "ربح مضمون", "استثمار مضمون", "ضاعف اموالك", "اربح المال بسرعة",
+  "اضغط الرابط", "ارسل بياناتك", "كلمة المرور", "جائزة مجانية", "علاج سحري",
+];
+const normalizeSafetyText = (value: string) => value.toLowerCase().normalize("NFKC")
+  .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا")
+  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\s+/g, " ").trim();
+const metadataLooksUnsafe = (value: string) => {
+  const normalized = normalizeSafetyText(value);
+  return unsafeTerms.some((term) => normalized.includes(normalizeSafetyText(term)));
+};
 
 const commonsLicenseAllowed = (license: string) =>
   /^(CC BY 4\.0|CC BY-SA 4\.0|CC BY 3\.0|CC BY-SA 3\.0|CC0 1\.0|Public domain)/i.test(license);
@@ -60,23 +85,29 @@ Deno.serve(async (req) => {
   if (!supabaseUrl || !anonKey || !serviceKey) return json({ error: "Server secrets are not configured." }, 500);
 
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-  if (!token) return json({ error: "Authentication required." }, 401);
-  const userClient = createClient(supabaseUrl, anonKey, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: auth, error: authError } = await userClient.auth.getUser(token);
-  if (authError || !auth.user) return json({ error: "Invalid session." }, 401);
-  const { data: profile } = await userClient.from("profiles").select("role")
-    .eq("id", auth.user.id).maybeSingle();
-  if (profile?.role !== "admin") return json({ error: "Admin access required." }, 403);
+  const cronSecret = Deno.env.get("SHAGHAF_DISCOVERY_CRON_SECRET");
+  const isScheduledRun = !!cronSecret && token === cronSecret;
+  let actorUserId: string | null = null;
+  if (!isScheduledRun) {
+    if (!token) return json({ error: "Authentication required." }, 401);
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: auth, error: authError } = await userClient.auth.getUser(token);
+    if (authError || !auth.user) return json({ error: "Invalid session." }, 401);
+    const { data: profile } = await userClient.from("profiles").select("role")
+      .eq("id", auth.user.id).maybeSingle();
+    if (profile?.role !== "admin") return json({ error: "Admin access required." }, 403);
+    actorUserId = auth.user.id;
+  }
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
   const requested = Array.isArray(body.categories)
     ? body.categories.filter((v): v is string => typeof v === "string") : [];
-  if (requested.length > 5) {
-    return json({ error: "اختر خمسة أقسام كحد أقصى في عملية البحث الواحدة، ويمكنك تكرار البحث لبقية الأقسام." }, 400);
+  if (requested.length > 10) {
+    return json({ error: "اختر عشرة أقسام كحد أقصى في عملية البحث الواحدة." }, 400);
   }
   const topic = clean(body.topic, 180);
   if (requested.length === 0 && !topic) {
@@ -92,13 +123,17 @@ Deno.serve(async (req) => {
   const imported: Array<{ title: string; category: string; source: string }> = [];
   const skipped: Array<{ title: string; reason: string }> = [];
   const seen = new Set<string>();
-  const maxPerSection = Math.max(1, Math.min(Number(body.max_per_section) || 4, 4));
+  const maxPerSection = Math.max(1, Math.min(Number(body.max_per_section) || 8, 8));
 
   async function saveCandidate(candidate: {
     title: string; description: string; category: string; url: string;
     language?: string; source: string;
   }) {
     if (!candidate.title || !candidate.url || seen.has(candidate.url)) return;
+    if (metadataLooksUnsafe(candidate.title + ' ' + candidate.description)) {
+      skipped.push({ title: candidate.title, reason: 'تم رفض بيانات العنوان أو الوصف بواسطة فلتر السلامة الأولي' });
+      return;
+    }
     seen.add(candidate.url);
     const { data: exists } = await db.from("videos").select("id")
       .eq("video_url", candidate.url).maybeSingle();
@@ -111,13 +146,62 @@ Deno.serve(async (req) => {
       video_url: candidate.url,
       status: "pending",
       allow_comments: false,
-      created_by: auth.user.id,
+      created_by: actorUserId,
     });
     if (error) skipped.push({ title: candidate.title, reason: "تعذر حفظ المرشح في قاعدة البيانات" });
     else imported.push({ title: candidate.title, category: candidate.category, source: candidate.source });
   }
 
   for (const section of sections) {
+    // Fetch YouTube candidates for this topic; they are still held for admin review.
+    const youtubeKey = Deno.env.get("YOUTUBE_API_KEY");
+    if (youtubeKey) {
+      try {
+        const search = new URL("https://www.googleapis.com/youtube/v3/search");
+        search.search = new URLSearchParams({
+          key: youtubeKey, part: "snippet", type: "video",
+          q: section.terms, maxResults: String(Math.min(maxPerSection, 5)),
+          safeSearch: "strict", videoEmbeddable: "true",
+          relevanceLanguage: "ar", regionCode: "YE", order: "relevance",
+        }).toString();
+        const found = await getJson(search);
+        const items = Array.isArray(found?.items) ? found.items : [];
+        const ids = items.map((v: any) => clean(v?.id?.videoId, 20))
+          .filter((id: string) => /^[A-Za-z0-9_-]{11}$/.test(id));
+        if (ids.length) {
+          const detailsUrl = new URL("https://www.googleapis.com/youtube/v3/videos");
+          detailsUrl.search = new URLSearchParams({
+            key: youtubeKey, part: "contentDetails,status", id: ids.join(","),
+          }).toString();
+          const details = await getJson(detailsUrl);
+          const safeIds = new Set((Array.isArray(details?.items) ? details.items : [])
+            .filter((v: any) => v?.status?.embeddable === true &&
+              v?.contentDetails?.contentRating?.ytRating !== "ytAgeRestricted" &&
+              !(Array.isArray(v?.contentDetails?.regionRestriction?.blocked) &&
+                v.contentDetails.regionRestriction.blocked.includes("YE")) &&
+              !(Array.isArray(v?.contentDetails?.regionRestriction?.allowed) &&
+                !v.contentDetails.regionRestriction.allowed.includes("YE")))
+            .map((v: any) => String(v.id)));
+          for (const item of items) {
+            const id = clean(item?.id?.videoId, 20);
+            const title = clean(item?.snippet?.title, 180);
+            const description = clean(item?.snippet?.description, 1200);
+            if (!safeIds.has(id) || !title ||
+                metadataLooksUnsafe(title + " " + description)) continue;
+            await saveCandidate({
+              title, description, category: section.category,
+              url: `https://www.youtube.com/watch?v=${id}`,
+              language: "العربية أو متعددة اللغات", source: "YouTube Data API",
+            });
+          }
+        }
+      } catch (e) {
+        skipped.push({ title: section.category, reason: `YouTube: ${e instanceof Error ? e.message : "تعذر البحث"}` });
+      }
+    } else {
+      skipped.push({ title: section.category, reason: "لم يتم ضبط YOUTUBE_API_KEY على خادم شغف" });
+    }
+
     // Wikimedia Commons: searchable video files with explicit reusable licenses.
     try {
       const u = new URL("https://commons.wikimedia.org/w/api.php");
@@ -215,10 +299,11 @@ Deno.serve(async (req) => {
   }
 
   return json({
-    sources: ["Wikimedia Commons", "Internet Archive", "NASA (للموضوعات العلمية ذات الصلة)"],
+    sources: ["YouTube Data API", "Wikimedia Commons", "Internet Archive", "NASA (للموضوعات العلمية ذات الصلة)"],
     sections: sections.map((s) => s.category), imported_count: imported.length, imported,
     skipped_count: skipped.length, skipped: skipped.slice(0, 40),
     moderation: "All discovered items are pending. Admin must review the complete video, audio, thumbnail, age suitability and reuse rights before publishing.",
+    trigger: isScheduledRun ? "scheduled" : "admin",
     notice: "Search metadata and reuse licenses do not establish child-safety. Automated content moderation is not yet integrated.",
   });
 });

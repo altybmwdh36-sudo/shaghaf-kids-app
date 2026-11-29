@@ -1,3 +1,4 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -10,12 +11,19 @@ const clean = (value: unknown, max = 1200) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 const blockedTerms = [
-  "porn", "porno", "xxx", "adult video", "sexual", "sexually explicit",
-  "erotic", "hentai", "onlyfans", "nude", "nudes", "naked",
-  "اباحي", "إباحي", "إباحية", "اباحية", "جنس", "جنسي", "جنسية صريحة",
-  "مثير جنسيا", "مثير جنسيًا", "عري", "تعري", "تعري كامل",
+  "porn", "porno", "xxx", "adult", "adult video", "adult only", "18 plus", "sex", "sexual", "sexually explicit",
+  "erotic", "hentai", "onlyfans", "nude", "nudes", "naked", "sexy", "seductive", "lingerie",
+  "underwear model", "suggestive content",
+  "اباحي", "إباحي", "إباحية", "اباحية", "الاباحية", "الجنس", "جنس", "جنسي", "الجنسي", "جنسية", "جنسيه", "الجنسية",
+  "مثير جنسيا", "مثير جنسيًا", "محتوى جنسي", "مقاطع جنسية", "العري", "التعري", "صور عارية", "مقاطع عارية", "مشاهد إباحية", "أفلام إباحية", "مقاطع فاضحة", "عري", "تعري", "تعري كامل", "للكبار فقط",
+  "محتوى للكبار", "أفلام للكبار", "ملابس مثيرة", "مشاهد ساخنة", "ايحاءات", "إيحاءات", "اغراء", "إغراء", "ملابس داخلية",
   "gore", "graphic violence", "beheading", "torture", "execution",
   "دموي", "دماء", "مشاهد عنف", "ذبح", "تعذيب", "إعدام",
+  "guaranteed profit", "double your money", "free money", "claim your prize",
+  "verify your account", "investment guaranteed", "click this link",
+  "احتيال", "نصب", "ربح سريع", "روابط مشبوهة", "بطاقة بنكية", "اربح المال بسرعة", "ربح مضمون", "استثمار مضمون", "ضاعف أموالك", "أرسل بياناتك",
+  "ضاعف اموالك", "اضغط الرابط", "ارسل بياناتك", "كلمة المرور",
+  "جائزة مجانية", "اربح هاتف", "تحويل الاموال", "علاج سحري",
 ];
 const normalize = (value: string) => value.toLocaleLowerCase()
   .normalize("NFKC")
@@ -38,9 +46,21 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  if (!req.headers.get("Authorization") && !req.headers.get("apikey")) {
-    return json({ error: "Missing Supabase request credentials." }, 401);
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!supabaseUrl || !anonKey || !token) {
+    return json({ error: "Administrator authentication is required." }, 401);
   }
+  const userClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: auth, error: authError } = await userClient.auth.getUser(token);
+  if (authError || !auth.user) return json({ error: "Invalid administrator session." }, 401);
+  const { data: profile } = await userClient.from("profiles").select("role")
+    .eq("id", auth.user.id).maybeSingle();
+  if (profile?.role !== "admin") return json({ error: "Admin access required." }, 403);
 
   const apiKey = Deno.env.get("YOUTUBE_API_KEY");
   if (!apiKey) return json({ error: "YouTube API key is not configured on the server." }, 503);
@@ -56,12 +76,19 @@ Deno.serve(async (req) => {
       message: "تم حجب عبارة البحث لأنها قد تقود إلى محتوى غير مناسب." });
   }
 
+  const freshDaily = body.freshDaily === true ||
+    category === "الأخبار اليومية الموثوقة" || category === "ترندات اليوم المفيدة";
+  const publishedAfter = freshDaily
+    ? new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+    : undefined;
   const searchUrl = new URL("https://www.googleapis.com/youtube/v3/search");
   searchUrl.search = new URLSearchParams({
     key: apiKey, part: "snippet", type: "video", q,
     maxResults: String(Math.min(maxResults * 2, 20)),
     safeSearch: "strict", videoEmbeddable: "true",
-    relevanceLanguage: "ar", regionCode: "YE", order: "relevance",
+    relevanceLanguage: "ar", regionCode: "YE",
+    order: freshDaily ? "date" : "relevance",
+    ...(publishedAfter ? { publishedAfter } : {}),
   }).toString();
 
   try {
@@ -85,7 +112,7 @@ Deno.serve(async (req) => {
 
     if (candidates.length === 0) {
       return json({ success: true, count: 0, videos: [], source: "YouTube Data API",
-        moderation: "Strict SafeSearch plus metadata screening." });
+        moderation: "Strict SafeSearch plus Arabic/English metadata screening for sexualized, violent and scam-related terms." });
     }
 
     // Check YouTube's video-level age restriction and embeddable status.
@@ -128,6 +155,7 @@ Deno.serve(async (req) => {
     return json({
       success: true, count: videos.length, videos,
       source: "YouTube Data API",
+      freshness: freshDaily ? "آخر 24 ساعة، مرتبة بالأحدث" : "حسب الصلة",
       moderation: "SafeSearch strict, Arabic/English metadata screening, YouTube age-restriction and embed-status checks.",
       safety: "These checks reduce risk but cannot inspect every frame, thumbnail, spoken word, or linked website. Do not treat search results as fully approved child-safe content; keep reporting and adult review available.",
     });

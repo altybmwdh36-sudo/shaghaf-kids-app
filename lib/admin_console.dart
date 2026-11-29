@@ -170,6 +170,7 @@ class _AdminStatsState extends State<_AdminStats> {
   bool loading = true;
   String? error;
   Map<String, int> counts = {};
+  List<MapEntry<String, int>> topics = [];
   @override
   void initState() { super.initState(); load(); }
 
@@ -182,6 +183,15 @@ class _AdminStatsState extends State<_AdminStats> {
       final comments = (await db.from('comments').select('id')).length;
       final pending = (await db.from('comments').select('id').eq('status', 'pending')).length;
       final views = (await db.from('shaghaf_video_views').select('id')).length;
+      final topicRows = await db.from('shaghaf_video_views').select('category').limit(10000);
+      final browseRows = await db.from('shaghaf_browse_events').select('event_type').limit(10000);
+      final searchEvents = browseRows.where((row) => row['event_type'] == 'search').length;
+      final topicCounts = <String, int>{};
+      for (final row in topicRows) {
+        final topic = (row['category'] ?? 'غير مصنف').toString();
+        topicCounts[topic] = (topicCounts[topic] ?? 0) + 1;
+      }
+      final topTopics = topicCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
       final joinRequests = (await db.from('membership_requests').select('id').eq('status', 'pending')).length;
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day).toUtc();
@@ -190,7 +200,7 @@ class _AdminStatsState extends State<_AdminStats> {
       final newToday = (await db.from('subscribers').select('id').gte('created_at', today.toIso8601String())).length;
       final newWeek = (await db.from('subscribers').select('id').gte('created_at', weekStart.toIso8601String())).length;
       final newMonth = (await db.from('subscribers').select('id').gte('created_at', monthStart.toIso8601String())).length;
-      if (mounted) setState(() => counts = {'إجمالي المشتركين': members, 'مشتركون جدد اليوم': newToday, 'مشتركون جدد هذا الأسبوع': newWeek, 'مشتركون جدد هذا الشهر': newMonth, 'إجمالي المشاهدات': views, 'طلبات انضمام قيد المراجعة': joinRequests, 'الفيديوهات': videos, 'التعليقات': comments, 'تعليقات قيد المراجعة': pending});
+      if (mounted) setState(() { topics = topTopics; counts = {'إجمالي المشتركين': members, 'مشتركون جدد اليوم': newToday, 'مشتركون جدد هذا الأسبوع': newWeek, 'مشتركون جدد هذا الشهر': newMonth, 'إجمالي المشاهدات': views, 'عمليات التصفح': browseRows.length, 'عمليات البحث': searchEvents, 'طلبات انضمام قيد المراجعة': joinRequests, 'الفيديوهات': videos, 'التعليقات': comments, 'تعليقات قيد المراجعة': pending, if (topTopics.isNotEmpty) 'الأكثر مشاهدة: ${topTopics.first.key}': topTopics.first.value}; });
     } catch (_) { if (mounted) setState(() => error = 'تعذر تحميل الإحصائيات. تحقق من الجداول وصلاحيات قاعدة البيانات.'); }
     finally { if (mounted) setState(() => loading = false); }
   }
@@ -205,6 +215,8 @@ class _AdminStatsState extends State<_AdminStats> {
       ...counts.entries.map((e) => Card(child: ListTile(
         leading: const CircleAvatar(backgroundColor: Color(0xFFE1F0E8), child: Icon(Icons.insights, color: _green)),
         title: Text(e.key), trailing: Text('${e.value}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))))),
+      if (topics.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 12), child: Text('ترتيب الموضوعات حسب المشاهدات المسجلة', style: TextStyle(fontWeight: FontWeight.bold))),
+      ...topics.take(10).map((entry) => Card(child: ListTile(leading: const Icon(Icons.trending_up, color: _green), title: Text(entry.key), trailing: Text('${entry.value} مشاهدة')))),
       const Padding(padding: EdgeInsets.only(top: 12), child: Text('تعرض هذه اللوحة أعداد المشتركين والفيديوهات والتعليقات المسجلة في قاعدة بيانات شغف.',
         style: TextStyle(color: Colors.black54))),
     ],
@@ -255,6 +267,12 @@ class _VideoAdminState extends State<_VideoAdmin> {
   }
 
   Future<void> changeVideoStatus(Map<String, dynamic> video, String status) async {
+    if (status == 'published' &&
+        _metadataLooksUnsafe('${video['title'] ?? ''} ${video['description'] ?? ''}')) {
+      if (mounted) setState(() => message =
+          'مُنع النشر: بيانات العنوان أو الوصف تحتوي على كلمات محظورة. راجع المحتوى وعدّل بياناته قبل إعادة المراجعة.');
+      return;
+    }
     if (status == 'published') {
       var reviewed = false;
       final approved = await showDialog<bool>(
@@ -327,6 +345,29 @@ class _VideoAdminState extends State<_VideoAdmin> {
     return valueText.length > max ? valueText.substring(0, max) : valueText;
   }
 
+  bool _metadataLooksUnsafe(String value) {
+    final normalized = value.toLowerCase()
+        .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+        .replaceAll(RegExp(r'[أإآ]'), 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    const blocked = <String>[
+      'porn', 'xxx', 'adult', 'sex', 'adult only', 'nude', 'naked', 'sexy', 'seductive',
+      'lingerie', 'suggestive content', 'onlyfans', 'sexual',
+      'اباحي', 'اباحية', 'جنسي', 'جنسيه', 'الجنس', 'الجنسية', 'جنس', 'عري', 'تعري', 'صور فاضحه', 'مقاطع فاضحه', 'للكبار فقط',
+      'محتوى للكبار', 'افلام للكبار', 'ملابس مثيره', 'مشاهد ساخنه', 'ايحاءات', 'اغراء', 'ملابس داخلية',
+      'gore', 'graphic violence', 'torture', 'beheading',
+      'دموي', 'ذبح', 'تعذيب', 'إعدام',
+      'guaranteed profit', 'double your money', 'free money',
+      'claim your prize', 'investment guaranteed', 'click this link',
+      'احتيال', 'نصب', 'ربح سريع', 'روابط مشبوهه', 'بطاقه بنكيه', 'ربح مضمون', 'استثمار مضمون', 'ضاعف اموالك', 'ارسل بياناتك', 'كلمه المرور',
+      'اربح المال بسرعة', 'اضغط الرابط', 'ارسل بياناتك', 'كلمة المرور',
+      'جائزة مجانية', 'علاج سحري',
+    ];
+    return blocked.any((term) => normalized.contains(term));
+  }
+
   Future<bool> _saveSearchCandidate({
     required String title,
     required String description,
@@ -335,7 +376,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
     required String source,
     String languageName = 'غير محددة',
   }) async {
-    if (title.isEmpty || !url.startsWith('https://')) return false;
+    if (title.isEmpty || !url.startsWith('https://') || _metadataLooksUnsafe('$title $description')) return false;
     final db = Supabase.instance.client;
     final exists = await db.from('videos').select('id')
         .eq('video_url', url).maybeSingle();
@@ -354,6 +395,10 @@ class _VideoAdminState extends State<_VideoAdmin> {
   }
 
   Future<void> discoverVideos() async {
+    if (_metadataLooksUnsafe(discoveryTopic.text)) {
+      setState(() => message = 'تم إيقاف موضوع البحث لأنه يتضمن كلمات غير مناسبة لسياسة شغف.');
+      return;
+    }
     if (discoveryCategories.isEmpty && discoveryTopic.text.trim().isEmpty) {
       setState(() => message = 'اختر قسماً أو اكتب موضوعاً مخصصاً للبحث.');
       return;
@@ -365,19 +410,30 @@ class _VideoAdminState extends State<_VideoAdmin> {
     final selected = discoveryCategories.toList();
     if (discoveryTopic.text.trim().isNotEmpty) selected.add(discoveryTopic.text.trim());
     final topics = <String, String>{
-      'التعليم والمعرفة': 'educational science learning lessons',
-      'التحفيز والدراسة': 'study motivation student success learning',
-      'الاختراعات والهندسة': 'inventions engineering robotics technology',
-      'الدين والأخلاق': 'Islam Islamic education morals Quran',
-      'قصص الأنبياء والصالحين': 'prophets stories Islamic history',
-      'القرآن الكريم': 'Quran recitation education',
-      'العلوم والاكتشاف': 'science discovery nature space astronomy',
+      'القرآن الكريم': 'Quran recitation tajweed Quran education',
+      'تحفيظ القرآن والتجويد': 'Quran memorization hifz tajweed revision',
+      'الدين والأخلاق': 'Islam Islamic education faith morals values',
+      'قصص الأنبياء والصالحين': 'prophets stories Islamic history righteous people',
+      'قصص النساء والصالحات': 'women in Quran righteous Muslim women women scholars',
+      'التربية والقيم والأسرة': 'family education parenting manners modesty hygiene values',
+      'مهارات الحياة للفتيات': 'educational cooking sewing stitching crafts life skills',
+      'تعليم الأطفال والكرتون الهادف': 'educational cartoons children animation learning moral stories',
+      'التعليم والمعرفة': 'educational science learning mathematics school lessons',
+      'التحفيز والدراسة': 'study motivation student success learning inspiration',
+      'المشاريع والابتكار': 'student projects innovation invention entrepreneurship',
+      'الاختراعات والهندسة': 'inventions engineering robotics technology coding',
+      'العلوم والاكتشاف': 'science discovery nature space astronomy experiments',
+      'الطبخ': 'educational cooking recipes food preparation kitchen skills healthy meals',
+      'الخياطة': 'sewing stitching embroidery textile crafts beginner tutorial',
       'الفكاهة النظيفة': 'family friendly clean educational comedy',
-      'الطبيعة والوثائقيات': 'nature environment documentary',
+      'الطبيعة والوثائقيات': 'nature wildlife environment documentary',
+      'الأخبار اليومية الموثوقة': 'latest verified news science education technology health environment world news Arabic',
+      'ترندات اليوم المفيدة': 'today trending educational science technology innovation positive stories Arabic',
     };
     final nasaTopics = <String, String>{
       'التعليم والمعرفة': 'science education Earth science',
       'الاختراعات والهندسة': 'engineering technology robotics',
+      'المشاريع والابتكار': 'engineering invention technology',
       'العلوم والاكتشاف': 'space science astronomy',
       'الطبيعة والوثائقيات': 'Earth oceans nature',
     };
@@ -390,7 +446,10 @@ class _VideoAdminState extends State<_VideoAdmin> {
       try {
         final response = await Supabase.instance.client.functions.invoke(
           'youtube-search',
-          body: {'q': terms, 'category': categoryName, 'maxResults': 5},
+          body: {
+            'q': terms, 'category': categoryName, 'maxResults': 10,
+            if (categoryName == 'الأخبار اليومية الموثوقة' || categoryName == 'ترندات اليوم المفيدة') 'freshDaily': true,
+          },
         );
         final payload = Map<String, dynamic>.from(response.data as Map);
         final rawVideos = payload['videos'];
@@ -428,7 +487,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
         final uri = Uri.https('commons.wikimedia.org', '/w/api.php', {
           'action': 'query', 'format': 'json', 'generator': 'search',
           'gsrsearch': 'filetype:video $terms', 'gsrnamespace': '6',
-          'gsrlimit': '4', 'prop': 'imageinfo', 'iiprop': 'url|mime|extmetadata',
+          'gsrlimit': '8', 'prop': 'imageinfo', 'iiprop': 'url|mime|extmetadata',
           'iiextmetadatafilter': 'LicenseShortName|LicenseUrl|Artist|Credit|ImageDescription',
         });
         final data = await _getJson(uri);
@@ -461,7 +520,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       try {
         final q = Uri.https('archive.org', '/advancedsearch.php', {
           'q': 'mediatype:movies AND (title:"$terms" OR description:"$terms")',
-          'fl[]': 'identifier,title,description,creator,licenseurl', 'rows': '4', 'output': 'json',
+          'fl[]': 'identifier,title,description,creator,licenseurl', 'rows': '8', 'output': 'json',
         });
         final data = await _getJson(q);
         final docs = data['response']?['docs'] as List? ?? const [];
@@ -497,7 +556,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       if (nasaTerm != null) {
         try {
           final uri = Uri.https('images-api.nasa.gov', '/search', {
-            'q': nasaTerm, 'media_type': 'video', 'page_size': '4',
+            'q': nasaTerm, 'media_type': 'video', 'page_size': '8',
           });
           final data = await _getJson(uri);
           final items = data['collection']?['items'] as List? ?? const [];
@@ -538,6 +597,11 @@ class _VideoAdminState extends State<_VideoAdmin> {
   }
 
   Future<void> publish() async {
+    if (_metadataLooksUnsafe('${title.text} ${description.text}')) {
+      setState(() => message =
+          'مُنع الإرسال: العنوان أو الوصف يحتوي على كلمات محظورة في منصة شغف.');
+      return;
+    }
     final source = sourceUrl.text.trim();
     final uri = Uri.tryParse(source);
     final extension = uri?.path.toLowerCase().split('.').last ?? '';
@@ -568,13 +632,17 @@ class _VideoAdminState extends State<_VideoAdmin> {
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
     const Text('اكتشاف الفيديوهات حسب محتوى شَغَف', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
     const SizedBox(height: 8),
-    const Text('اختر الأقسام التي تريد إثراءها، أو اكتب موضوعاً خاصاً. يبحث المحرك في YouTube وWikimedia Commons وInternet Archive وNASA، وتدخل النتائج المؤهلة قائمة المراجعة فقط. لا يظهر أي فيديو للمشتركين قبل مراجعته واعتماده.'),
+    const Text('اختر الأقسام التي تريد إثراءها، أو اكتب موضوعاً خاصاً. يركز محرك شغف على القرآن والحفظ والتجويد، والدين والأخلاق، وقصص الأنبياء والنساء الصالحات، وتعليم الأطفال والكرتون الهادف، ومهارات الحياة للفتيات كالطبخ والخياطة، والدراسة والعلوم والاختراعات ومشاريع الطلاب والطبخ والخياطة والفكاهة النظيفة، والأخبار اليومية الموثوقة والترندات الإيجابية المفيدة. تُجلب الأخبار والترندات الحديثة من YouTube بترتيب الأحدث خلال آخر 24 ساعة، وتبقى جميع النتائج قيد المراجعة قبل النشر. يبحث في YouTube وWikimedia Commons وInternet Archive وNASA، وتدخل النتائج قائمة المراجعة فقط ولا تُنشر قبل مراجعة كاملة.'),
     const SizedBox(height: 10),
     const Text('الأقسام الأساسية', style: TextStyle(fontWeight: FontWeight.bold)),
     ...[
-      'التعليم والمعرفة', 'التحفيز والدراسة', 'الاختراعات والهندسة',
-      'الدين والأخلاق', 'قصص الأنبياء والصالحين', 'القرآن الكريم',
-      'العلوم والاكتشاف', 'الفكاهة النظيفة', 'الطبيعة والوثائقيات',
+      'القرآن الكريم', 'تحفيظ القرآن والتجويد', 'الدين والأخلاق',
+      'قصص الأنبياء والصالحين', 'قصص النساء والصالحات',
+      'التربية والقيم والأسرة', 'مهارات الحياة للفتيات',
+      'تعليم الأطفال والكرتون الهادف', 'التعليم والمعرفة',
+      'التحفيز والدراسة', 'المشاريع والابتكار', 'الاختراعات والهندسة',
+      'العلوم والاكتشاف', 'الطبخ', 'الخياطة', 'الفكاهة النظيفة', 'الطبيعة والوثائقيات',
+      'الأخبار اليومية الموثوقة', 'ترندات اليوم المفيدة',
     ].map((name) => CheckboxListTile(
       dense: true, contentPadding: EdgeInsets.zero,
       title: Text(name), value: discoveryCategories.contains(name),
@@ -603,7 +671,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       icon: discovering ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.travel_explore),
       label: Text(discovering ? 'جارٍ البحث في المصادر...' : 'ابحث واجلب المرشحين للمراجعة'),
     ),
-    const Text('محرك شغف يبحث عبر YouTube وWikimedia Commons وInternet Archive وNASA. كل نتيجة تدخل قائمة المراجعة ولا تُنشر تلقائياً. كل نتيجة تدخل قائمة المراجعة ولا تُنشر تلقائياً؛ يجب فحص الفيديو كاملاً قبل اعتماده.',
+    const Text('محرك شغف يبحث عبر YouTube وWikimedia Commons وInternet Archive وNASA. كل نتيجة تدخل قائمة المراجعة ولا تُنشر تلقائياً؛ يجب فحص الفيديو كاملاً قبل اعتماده.',
       style: TextStyle(fontSize: 12, color: Colors.black54)),
     const Divider(height: 30),
     const Text('إضافة فيديو يدوياً', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
@@ -890,7 +958,7 @@ class _MembershipAdminState extends State<_MembershipAdmin> {
     if (error != null) Padding(padding: const EdgeInsets.all(8), child: Text(error!, style: const TextStyle(color: Colors.red))),
     Text('طلبات الانضمام (${requests.where((r) => r['status'] == 'pending').length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
     if (requests.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد طلبات انضمام حتى الآن.')),
-    ...requests.map((r) => Card(child: ListTile(title: Text(r['display_name']?.toString() ?? 'عضو جديد'), subtitle: Text('الحالة: ${r['status']} • ${r['created_at']}'), isThreeLine: true, trailing: r['status'] == 'pending' ? Wrap(mainAxisSize: MainAxisSize.min, children: [IconButton(tooltip: 'قبول الطلب', onPressed: () => review(r, true), icon: const Icon(Icons.check_circle, color: Colors.green)), IconButton(tooltip: 'رفض الطلب', onPressed: () => review(r, false), icon: const Icon(Icons.cancel_outlined, color: Colors.red))]) : null))),
+    ...requests.map((r) => Card(child: ListTile(title: Text(r['display_name']?.toString() ?? 'عضو جديد'), subtitle: Text('الحالة: ${r['status']} • ${r['created_at']}'), isThreeLine: true, trailing: r['status'] == 'pending' ? Row(mainAxisSize: MainAxisSize.min, children: [IconButton(tooltip: 'قبول الطلب', onPressed: () => review(r, true), icon: const Icon(Icons.check_circle, color: Colors.green)), IconButton(tooltip: 'رفض الطلب', onPressed: () => review(r, false), icon: const Icon(Icons.cancel_outlined, color: Colors.red))]) : null))),
     const Divider(height: 28),
     Text('المشتركون المعتمدون (${subscribers.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
     if (subscribers.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لم يتم اعتماد مشتركين بعد.')),
