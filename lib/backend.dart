@@ -40,12 +40,12 @@ Future<bool> _initializeBackend() async {
 /// Blocks explicit, sexualized, exploitative, scam and graphic-violence searches.
 bool isShaghafBlockedSearch(String value) {
   String normalize(String input) => input.toLowerCase()
-      .replaceAll(RegExp(r'[\\u064B-\\u065F\\u0670ـ]'), '')
+      .replaceAll(RegExp(r'[\u064B-\u065F\u0670ـ]'), '')
       .replaceAll(RegExp(r'[أإآ]'), 'ا')
       .replaceAll('ة', 'ه')
       .replaceAll('ى', 'ي')
-      .replaceAll(RegExp(r'[^a-z0-9\\u0600-\\u06FF]+'), ' ')
-      .replaceAll(RegExp(r'\\s+'), ' ')
+      .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06FF]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   final normalized = normalize(value);
   if (normalized.isEmpty) return false;
