@@ -23,13 +23,14 @@ void main() {
     expect(isShaghafBlockedSearch('علوم الفضاء والرياضيات'), isFalse);
   });
 
-  testWidgets('يعرض دخولاً محلياً دون طلب الهاتف أو البريد أو رمز تحقق', (tester) async {
+  testWidgets('يعرض الاشتراك المجاني دون طلب الهاتف أو البريد أو رمز تحقق', (tester) async {
     await tester.pumpWidget(const ShaghafApp());
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('✦ شَغَف ✦'), findsOneWidget);
     expect(find.text('اسم المشترك'), findsOneWidget);
-    expect(find.text('دخول مجاني'), findsOneWidget);
+    expect(find.text('اشتراك مجاني'), findsOneWidget);
+    expect(find.text('دخول مجاني'), findsNothing);
     expect(find.text('اختر طريقة استلام رمز التحقق'), findsNothing);
     expect(find.text('رمز التحقق'), findsNothing);
   });
