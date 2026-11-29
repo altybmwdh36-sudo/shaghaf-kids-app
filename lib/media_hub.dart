@@ -282,7 +282,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           videoUrl: url,
           sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString(),
         );
-      }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://')).toList();
+      }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://') &&
+          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
       if (mounted) setState(() {
         remoteVideos = found;
@@ -374,6 +375,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       }).where((video) =>
           video.title.isNotEmpty &&
           video.videoUrl.startsWith('https://') &&
+          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
           (query.trim().isEmpty ||
               '${video.title} ${video.description} ${video.category}'
                   .toLowerCase().contains(query.trim().toLowerCase()))).toList();
