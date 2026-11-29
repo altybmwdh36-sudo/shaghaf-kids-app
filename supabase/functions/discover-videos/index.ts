@@ -159,6 +159,11 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
       file = await poll.json();
     }
     if (file.state !== "ACTIVE" || !file.uri) throw new Error("Gemini media processing did not finish in time");
+    const durationText = String(file.videoMetadata?.videoDuration ?? "");
+    const durationSeconds = Number(durationText.replace(/s$/, ""));
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 600) {
+      throw new Error("Only clearly processed videos up to 10 minutes qualify for automatic publication");
+    }
 
     const prompt = `أنت مدقق سلامة محتوى لمنصة تعليمية موجهة للأطفال واليافعين. افحص الفيديو المرفق بالصورة والصوت معاً، وليس العنوان فقط. العنوان: ${title}. الوصف: ${description.slice(0, 1200)}.
 قيّم وجود: محتوى جنسي أو تعرٍ أو إيحاءات، عنف صادم أو دموي، تنمر أو كراهية أو تحرش، ألفاظ بذيئة، تحديات خطرة أو تعليم إيذاء، ترويج مخدرات أو تدخين أو كحول أو مقامرة، احتيال أو روابط مضللة، أو محتوى غير مناسب للعمر. قيّم أيضاً هل المحتوى تعليمي/ترفيهي هادف ومناسب للفئة العمرية 13-17.
