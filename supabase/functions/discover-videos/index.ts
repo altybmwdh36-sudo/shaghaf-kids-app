@@ -35,8 +35,8 @@ const unsafeTerms = [
   "اضغط الرابط", "ارسل بياناتك", "كلمة المرور", "جائزة مجانية", "علاج سحري",
 ];
 const normalizeSafetyText = (value: string) => value.toLowerCase().normalize("NFKC")
-  .replace(/[\\u064B-\\u065F\\u0670]/g, "").replace(/[أإآ]/g, "ا")
-  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\\s+/g, " ").trim();
+  .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا")
+  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\s+/g, " ").trim();
 const metadataLooksUnsafe = (value: string) => {
   const normalized = normalizeSafetyText(value);
   return unsafeTerms.some((term) => normalized.includes(normalizeSafetyText(term)));
