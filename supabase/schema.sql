@@ -106,6 +106,10 @@ drop policy if exists "admin manages profiles" on public.profiles;
 create policy "admin manages profiles" on public.profiles for all to authenticated
 using (public.is_shaghaf_admin()) with check (public.is_shaghaf_admin());
 
+-- Table privilege is required in addition to RLS. This does not expose
+-- other users' profiles: the policy above still limits which rows are visible.
+grant select on table public.profiles to authenticated;
+
 drop policy if exists "admin reads subscriber totals and records" on public.subscribers;
 create policy "admin reads subscriber totals and records" on public.subscribers for select to authenticated
 using (public.is_shaghaf_admin());
@@ -117,7 +121,7 @@ drop policy if exists "published videos visible" on public.videos;
 create policy "published videos visible" on public.videos for select to anon, authenticated
 using (status = 'published' or public.is_shaghaf_admin());
 
--- Table privileges are required in addition to RLS policies.
+-- Table privileges are required in addition to RLS.
 -- RLS still limits anon/authenticated members to published rows; admins can review all rows.
 grant select on table public.videos to anon, authenticated;
 drop policy if exists "admin manages videos" on public.videos;
@@ -168,7 +172,6 @@ using (bucket_id = 'shaghaf-videos' and public.is_shaghaf_admin());
 -- After creating the first administrator through Supabase Auth, grant the role:
 -- insert into public.profiles(id, role) values ('AUTH-USER-UUID-HERE', 'admin');
 -- Never put a service_role key or administrator password in the mobile application.
-
 
 -- Online search endpoint: searches only published and moderated videos.
 -- SECURITY INVOKER keeps the caller's RLS policies in force.
@@ -259,7 +262,6 @@ $$;
 
 revoke all on function public.register_shaghaf_subscriber(text, text, text) from public, anon;
 grant execute on function public.register_shaghaf_subscriber(text, text, text) to authenticated;
-
 
 -- Enforce one active installation per authenticated Shaghaf account.
 -- The random installation identifier is stored in platform secure storage.
