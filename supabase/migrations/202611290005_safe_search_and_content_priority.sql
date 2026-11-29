@@ -30,7 +30,7 @@ begin
   v_query := translate(v_query, 'أإآةى', 'اااهي');
   v_query := regexp_replace(v_query, '[ًٌٍَُِّْٰـ]', '', 'g');
   v_query := regexp_replace(v_query, '[[:space:]]+', ' ', 'g');
-  v_query := ' ' || trim(regexp_replace(v_query, '\\s+', ' ', 'g')) || ' ';
+  v_query := ' ' || trim(v_query) || ' ';
 
   foreach v_term in array v_blocked loop
     if position(' ' || v_term || ' ' in v_query) > 0 then
