@@ -313,7 +313,14 @@ Deno.serve(async (req) => {
     ? [...new Set(body.categories.filter((v): v is string => typeof v === "string").map((v) => clean(v, 100)).filter(Boolean))]
     : [];
   const topic = clean(body.topic, 180);
-  const selectedCategories = isScheduledRun ? approvedCategories
+  // Scheduled discovery is chunked so all 69 approved categories can be
+  // processed reliably without one long-running Edge Function invocation.
+  const batchSize = Math.max(1, Math.min(Number(body.batch_size) || 8, 12));
+  const batchOffset = Math.max(0, Math.min(Number(body.batch_offset) || 0, approvedCategories.length));
+  const selectedCategories = isScheduledRun
+    ? (requested.length
+        ? requested.filter((name) => approvedCategories.includes(name))
+        : approvedCategories.slice(batchOffset, batchOffset + batchSize))
     : requested.filter((name) => approvedCategories.includes(name));
   if (requested.some((name) => !approvedCategories.includes(name))) {
     return json({ error: "بعض الأقسام المطلوبة غير معتمدة من المدير. احفظ موافقة القسم أولاً." }, 403);
