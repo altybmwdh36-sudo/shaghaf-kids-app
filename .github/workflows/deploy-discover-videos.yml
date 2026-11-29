@@ -1,11 +1,12 @@
-name: Deploy Shaghaf temporary YouTube search
+name: Deploy Shaghaf video discovery and search functions
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - "supabase/functions/youtube-search/index.ts"
+      - "supabase/functions/discover-videos/**"
+      - "supabase/functions/youtube-search/**"
       - ".github/workflows/deploy-discover-videos.yml"
 
 permissions:
@@ -32,7 +33,12 @@ jobs:
         with:
           version: latest
 
-      - name: Deploy temporary public YouTube search Edge Function
+      - name: Deploy reviewed video discovery function
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase functions deploy youtube-search --project-ref xdkrvwjkaazaybppxtzc --no-verify-jwt --yes
+        run: supabase functions deploy discover-videos --project-ref xdkrvwjkaazaybppxtzc --yes
+
+      - name: Deploy admin-only YouTube candidate search
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy youtube-search --project-ref xdkrvwjkaazaybppxtzc --yes
