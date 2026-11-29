@@ -645,7 +645,7 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
   @override
   void initState() {
     super.initState();
-    unawaited(recordShaghafVideoView(widget.video.videoUrl));
+    unawaited(recordShaghafVideoView(widget.video.videoUrl, category: widget.video.category));
     initializeVideo();
   }
 
