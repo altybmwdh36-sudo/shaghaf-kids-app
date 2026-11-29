@@ -267,6 +267,12 @@ class _VideoAdminState extends State<_VideoAdmin> {
   }
 
   Future<void> changeVideoStatus(Map<String, dynamic> video, String status) async {
+    if (status == 'published' &&
+        _metadataLooksUnsafe('${video['title'] ?? ''} ${video['description'] ?? ''}')) {
+      if (mounted) setState(() => message =
+          'مُنع النشر: بيانات العنوان أو الوصف تحتوي على كلمات محظورة. راجع المحتوى وعدّل بياناته قبل إعادة المراجعة.');
+      return;
+    }
     if (status == 'published') {
       var reviewed = false;
       final approved = await showDialog<bool>(
@@ -347,15 +353,15 @@ class _VideoAdminState extends State<_VideoAdmin> {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     const blocked = <String>[
-      'porn', 'xxx', 'adult only', 'nude', 'naked', 'sexy', 'seductive',
+      'porn', 'xxx', 'adult', 'sex', 'adult only', 'nude', 'naked', 'sexy', 'seductive',
       'lingerie', 'suggestive content', 'onlyfans', 'sexual',
-      'اباحي', 'اباحية', 'جنسي', 'جنس', 'عري', 'تعري', 'للكبار فقط',
-      'محتوى للكبار', 'ايحاءات', 'اغراء', 'ملابس داخلية',
+      'اباحي', 'اباحية', 'جنسي', 'جنسيه', 'الجنس', 'الجنسية', 'جنس', 'عري', 'تعري', 'صور فاضحه', 'مقاطع فاضحه', 'للكبار فقط',
+      'محتوى للكبار', 'افلام للكبار', 'مشاهد ساخنه', 'ايحاءات', 'اغراء', 'ملابس داخلية',
       'gore', 'graphic violence', 'torture', 'beheading',
       'دموي', 'ذبح', 'تعذيب', 'إعدام',
       'guaranteed profit', 'double your money', 'free money',
       'claim your prize', 'investment guaranteed', 'click this link',
-      'احتيال', 'نصب', 'ربح مضمون', 'استثمار مضمون', 'ضاعف اموالك',
+      'احتيال', 'نصب', 'ربح مضمون', 'استثمار مضمون', 'ضاعف اموالك', 'ارسل بياناتك', 'كلمه المرور',
       'اربح المال بسرعة', 'اضغط الرابط', 'ارسل بياناتك', 'كلمة المرور',
       'جائزة مجانية', 'علاج سحري',
     ];
@@ -389,6 +395,10 @@ class _VideoAdminState extends State<_VideoAdmin> {
   }
 
   Future<void> discoverVideos() async {
+    if (_metadataLooksUnsafe(discoveryTopic.text)) {
+      setState(() => message = 'تم إيقاف موضوع البحث لأنه يتضمن كلمات غير مناسبة لسياسة شغف.');
+      return;
+    }
     if (discoveryCategories.isEmpty && discoveryTopic.text.trim().isEmpty) {
       setState(() => message = 'اختر قسماً أو اكتب موضوعاً مخصصاً للبحث.');
       return;
@@ -580,6 +590,11 @@ class _VideoAdminState extends State<_VideoAdmin> {
   }
 
   Future<void> publish() async {
+    if (_metadataLooksUnsafe('${title.text} ${description.text}')) {
+      setState(() => message =
+          'مُنع الإرسال: العنوان أو الوصف يحتوي على كلمات محظورة في منصة شغف.');
+      return;
+    }
     final source = sourceUrl.text.trim();
     final uri = Uri.tryParse(source);
     final extension = uri?.path.toLowerCase().split('.').last ?? '';
@@ -610,7 +625,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
     const Text('اكتشاف الفيديوهات حسب محتوى شَغَف', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
     const SizedBox(height: 8),
-    const Text('اختر الأقسام التي تريد إثراءها، أو اكتب موضوعاً خاصاً. يبحث المحرك في YouTube وWikimedia Commons وInternet Archive وNASA، وتدخل النتائج المؤهلة قائمة المراجعة فقط. لا يظهر أي فيديو للمشتركين قبل مراجعته واعتماده.'),
+    const Text('اختر الأقسام التي تريد إثراءها، أو اكتب موضوعاً خاصاً. يركز محرك شغف على القرآن والحفظ والتجويد، والدين والأخلاق، وقصص الأنبياء والنساء الصالحات، وتعليم الأطفال والكرتون الهادف، ومهارات الحياة للفتيات كالطبخ والخياطة، والدراسة والعلوم والاختراعات ومشاريع الطلاب والفكاهة النظيفة. يبحث في YouTube وWikimedia Commons وInternet Archive وNASA، وتدخل النتائج قائمة المراجعة فقط ولا تُنشر قبل مراجعة كاملة.'),
     const SizedBox(height: 10),
     const Text('الأقسام الأساسية', style: TextStyle(fontWeight: FontWeight.bold)),
     ...[
