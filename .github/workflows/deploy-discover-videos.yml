@@ -2,11 +2,14 @@ name: Deploy Shaghaf video discovery and search functions
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * *" # Daily at 08:00 Yemen time
   push:
     branches: [main]
     paths:
       - "supabase/functions/discover-videos/**"
       - "supabase/functions/youtube-search/**"
+      - "supabase/functions/discover-videos/**"
       - "supabase/migrations/202611290005_safe_search_and_content_priority.sql"
       - "supabase/migrations/202611290006_free_name_registration.sql"
       - ".github/workflows/deploy-discover-videos.yml"
@@ -82,3 +85,23 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy youtube-search --project-ref xdkrvwjkaazaybppxtzc --yes
+
+      - name: Automatically discover priority videos daily
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          SUPABASE_URL: https://xdkrvwjkaazaybppxtzc.supabase.co
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SHAGHAF_DISCOVERY_CRON_SECRET: ${{ secrets.SHAGHAF_DISCOVERY_CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$SHAGHAF_DISCOVERY_CRON_SECRET" ]; then
+            echo "::warning::Set SUPABASE_ANON_KEY and SHAGHAF_DISCOVERY_CRON_SECRET in GitHub Actions secrets to enable scheduled discovery."
+            exit 0
+          fi
+          payload='{"categories":["القرآن الكريم","التعليم والمعرفة","الاختراعات والهندسة","العلوم والاكتشاف","الطبخ","الخياطة"],"max_per_section":4}'
+          curl --fail-with-body --silent --show-error \
+            -X POST "$SUPABASE_URL/functions/v1/discover-videos" \
+            -H "Authorization: Bearer $SHAGHAF_DISCOVERY_CRON_SECRET" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" \
+            --data "$payload"
