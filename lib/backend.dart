@@ -77,6 +77,23 @@ Future<int?> fetchShaghafSubscriberCount() async {
   }
 }
 
+/// Record an aggregate browsing event without storing names or raw device IDs.
+Future<void> recordShaghafBrowseEvent(String eventType, {String category = 'عام'}) async {
+  if (!const {'feed_open', 'search', 'category_browse'}.contains(eventType)) return;
+  try {
+    final ready = await initializeShaghafBackend();
+    if (!ready) return;
+    final visitorId = await getShaghafVisitorId();
+    await Supabase.instance.client.rpc('record_shaghaf_browse_event', params: {
+      'p_event_type': eventType,
+      'p_category': category.trim().isEmpty ? 'عام' : category.trim(),
+      'p_visitor_token': visitorId,
+    });
+  } catch (_) {
+    // Analytics must never interrupt the member experience.
+  }
+}
+
 /// Count one view per installation per video per calendar day.
 Future<void> recordShaghafVideoView(String contentUrl, {String category = 'غير مصنف'}) async {
   if (contentUrl.trim().isEmpty) return;
