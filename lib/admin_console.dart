@@ -425,6 +425,8 @@ class _VideoAdminState extends State<_VideoAdmin> {
       'العلوم والاكتشاف': 'science discovery nature space astronomy experiments',
       'الفكاهة النظيفة': 'family friendly clean educational comedy',
       'الطبيعة والوثائقيات': 'nature wildlife environment documentary',
+      'الأخبار اليومية الموثوقة': 'latest verified news science education technology health environment world news Arabic',
+      'ترندات اليوم المفيدة': 'today trending educational science technology innovation positive stories Arabic',
     };
     final nasaTopics = <String, String>{
       'التعليم والمعرفة': 'science education Earth science',
@@ -442,7 +444,10 @@ class _VideoAdminState extends State<_VideoAdmin> {
       try {
         final response = await Supabase.instance.client.functions.invoke(
           'youtube-search',
-          body: {'q': terms, 'category': categoryName, 'maxResults': 10},
+          body: {
+            'q': terms, 'category': categoryName, 'maxResults': 10,
+            if (categoryName == 'الأخبار اليومية الموثوقة' || categoryName == 'ترندات اليوم المفيدة') 'freshDaily': true,
+          },
         );
         final payload = Map<String, dynamic>.from(response.data as Map);
         final rawVideos = payload['videos'];
@@ -625,7 +630,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
     const Text('اكتشاف الفيديوهات حسب محتوى شَغَف', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
     const SizedBox(height: 8),
-    const Text('اختر الأقسام التي تريد إثراءها، أو اكتب موضوعاً خاصاً. يركز محرك شغف على القرآن والحفظ والتجويد، والدين والأخلاق، وقصص الأنبياء والنساء الصالحات، وتعليم الأطفال والكرتون الهادف، ومهارات الحياة للفتيات كالطبخ والخياطة، والدراسة والعلوم والاختراعات ومشاريع الطلاب والفكاهة النظيفة. يبحث في YouTube وWikimedia Commons وInternet Archive وNASA، وتدخل النتائج قائمة المراجعة فقط ولا تُنشر قبل مراجعة كاملة.'),
+    const Text('اختر الأقسام التي تريد إثراءها، أو اكتب موضوعاً خاصاً. يركز محرك شغف على القرآن والحفظ والتجويد، والدين والأخلاق، وقصص الأنبياء والنساء الصالحات، وتعليم الأطفال والكرتون الهادف، ومهارات الحياة للفتيات كالطبخ والخياطة، والدراسة والعلوم والاختراعات ومشاريع الطلاب والفكاهة النظيفة، والأخبار اليومية الموثوقة والترندات الإيجابية المفيدة. تُجلب الأخبار والترندات الحديثة من YouTube بترتيب الأحدث خلال آخر 24 ساعة، وتبقى جميع النتائج قيد المراجعة قبل النشر. يبحث في YouTube وWikimedia Commons وInternet Archive وNASA، وتدخل النتائج قائمة المراجعة فقط ولا تُنشر قبل مراجعة كاملة.'),
     const SizedBox(height: 10),
     const Text('الأقسام الأساسية', style: TextStyle(fontWeight: FontWeight.bold)),
     ...[
@@ -635,6 +640,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       'تعليم الأطفال والكرتون الهادف', 'التعليم والمعرفة',
       'التحفيز والدراسة', 'المشاريع والابتكار', 'الاختراعات والهندسة',
       'العلوم والاكتشاف', 'الفكاهة النظيفة', 'الطبيعة والوثائقيات',
+      'الأخبار اليومية الموثوقة', 'ترندات اليوم المفيدة',
     ].map((name) => CheckboxListTile(
       dense: true, contentPadding: EdgeInsets.zero,
       title: Text(name), value: discoveryCategories.contains(name),
