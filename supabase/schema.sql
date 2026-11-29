@@ -30,7 +30,10 @@ create table if not exists public.videos (
   allow_comments boolean not null default true,
   created_by uuid references auth.users(id),
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  moderation_provider text,
+  moderation_result jsonb,
+  moderation_checked_at timestamptz
 );
 
 create table if not exists public.comments (

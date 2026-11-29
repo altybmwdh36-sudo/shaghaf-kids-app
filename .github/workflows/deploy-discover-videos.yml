@@ -12,6 +12,7 @@ on:
       - "supabase/functions/discover-videos/**"
       - "supabase/migrations/202611290005_safe_search_and_content_priority.sql"
       - "supabase/migrations/202611290006_free_name_registration.sql"
+      - "supabase/migrations/202611290007_gemini_video_moderation.sql"
       - ".github/workflows/deploy-discover-videos.yml"
 
 permissions:
@@ -75,6 +76,26 @@ jobs:
             exit 1
           fi
           echo "Applied migration 202611290006_free_name_registration.sql"
+
+
+      - name: Add Gemini moderation audit fields
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload="$(jq -n --arg query "$(cat supabase/migrations/202611290007_gemini_video_moderation.sql)" '{query: $query}')"
+          response_file="$(mktemp)"
+          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
+            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary "$payload")"
+          if [ "$status" != "201" ]; then
+            cat "$response_file"
+            echo "::error::Supabase migration API returned HTTP $status. Check database:write permission."
+            exit 1
+          fi
+          echo "Applied Gemini moderation audit migration"
 
       - name: Deploy reviewed video discovery function
         env:
