@@ -33,7 +33,6 @@ jobs:
           s = s.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
           p.write_text(s)
           PY
-      - name: Allow network media playback
       - name: Allow network media and microphone permissions
         run: |
           sed -i '/<application/i\\    <uses-permission android:name="android.permission.INTERNET" />' android/app/src/main/AndroidManifest.xml
