@@ -256,7 +256,7 @@ Deno.serve(async (req) => {
   const db = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const imported: Array<{ title: string; category: string; source: string }> = [];
+  const imported: Array<{ title: string; category: string; source: string; status: string }> = [];
   const skipped: Array<{ title: string; reason: string }> = [];
   const seen = new Set<string>();
   const maxPerSection = Math.max(1, Math.min(Number(body.max_per_section) || 8, 8));
@@ -371,8 +371,9 @@ Deno.serve(async (req) => {
             const id = clean(item?.id?.videoId, 20);
             const title = clean(item?.snippet?.title, 180);
             const description = clean(item?.snippet?.description, 1200);
-            if (!safeIds.has(id) || !title ||
-                metadataLooksUnsafe(title + " " + description)) continue;
+            if (!safeIds.has(id) || !title) continue;
+            // Keep metadata-flagged candidates in pending status for administrator review.
+            // saveCandidate applies the same flag and never auto-publishes them.
             await saveCandidate({
               title, description, category: section.category,
               url: `https://www.youtube.com/watch?v=${id}`,
