@@ -235,7 +235,35 @@ class _VideoAdminState extends State<_VideoAdmin> {
   final category = TextEditingController(text: 'العلوم والفضاء');
   final sourceUrl = TextEditingController();
   final discoveryTopic = TextEditingController();
+  static const List<String> allDiscoveryCategories = [
+    'القرآن الكريم', 'تحفيظ القرآن والتجويد', 'تفسير القرآن وعلومه',
+    'السيرة النبوية', 'الحديث الشريف', 'الدين والأخلاق',
+    'قصص الأنبياء والصالحين', 'قصص النساء والصالحات', 'التربية والقيم والأسرة',
+    'الفقه والعبادات', 'اللغة العربية', 'تعلم اللغة الإنجليزية',
+    'تعليم الأطفال والكرتون الهادف', 'التعليم والمعرفة', 'الرياضيات',
+    'الفيزياء', 'الكيمياء', 'الأحياء', 'علوم الأرض', 'الفلك والفضاء',
+    'العلوم والاكتشاف', 'الاختراعات والهندسة', 'الروبوتات والذكاء الاصطناعي',
+    'البرمجة والحاسوب', 'الأمن الرقمي والتقنية', 'المشاريع والابتكار',
+    'التحفيز والدراسة', 'طرق المذاكرة والتعلم', 'القراءة والكتب',
+    'التاريخ والحضارات', 'الجغرافيا والثقافات', 'الاقتصاد وريادة الأعمال',
+    'الإدارة والقيادة', 'المهارات الشخصية', 'التفكير النقدي وحل المشكلات',
+    'الفنون والرسم', 'التصميم والإبداع', 'التصوير وصناعة الأفلام',
+    'الموسيقى والفنون الصوتية المناسبة', 'الأشغال اليدوية', 'الخياطة',
+    'التطريز والحرف', 'الطبخ', 'التغذية والطهي الصحي',
+    'الزراعة والبستنة', 'الطبيعة والوثائقيات', 'الحيوانات والحياة البرية',
+    'البيئة والاستدامة', 'الرياضة واللياقة الآمنة', 'الألعاب الذهنية',
+    'الشطرنج والألغاز', 'الفكاهة النظيفة', 'المهارات الحياتية',
+    'السلامة والإسعافات الأولية التوعوية', 'الصحة والتوعية العامة',
+    'مهارات الحياة للفتيات', 'تعليم المهارات المنزلية',
+    'الأخبار اليومية الموثوقة', 'ترندات اليوم المفيدة',
+    'التطوع وخدمة المجتمع', 'قصص النجاح الملهمة',
+    'الثقافة العامة', 'المتاحف والمعالم', 'الاختراعات العربية',
+    'العلوم البحرية والمحيطات', 'الطاقة والموارد', 'النقل والطيران',
+    'الهندسة المعمارية والبناء', 'التعليم المالي الأساسي',
+  ];
   final Set<String> discoveryCategories = {'التعليم والمعرفة', 'العلوم والاكتشاف'};
+  bool categoriesLoading = true;
+  bool categoriesSaving = false;
   String language = 'العربية';
   bool busy = false;
   bool discovering = false;
@@ -243,10 +271,64 @@ class _VideoAdminState extends State<_VideoAdmin> {
   List<Map<String, dynamic>> existingVideos = [];
 
   @override
-  void initState() { super.initState(); loadVideos(); }
+  void initState() { super.initState(); loadVideos(); loadDiscoveryCategories(); }
 
   @override
   void dispose() { title.dispose(); description.dispose(); category.dispose(); sourceUrl.dispose(); discoveryTopic.dispose(); super.dispose(); }
+
+  Future<void> loadDiscoveryCategories() async {
+    try {
+      final row = await Supabase.instance.client.from('app_settings')
+          .select('value').eq('key', 'discovery_approved_categories').maybeSingle();
+      final value = row?['value'];
+      final saved = value is Map ? value['categories'] : null;
+      if (saved is List) {
+        final valid = saved.map((e) => e.toString())
+            .where(allDiscoveryCategories.contains).toSet();
+        if (mounted) setState(() {
+          discoveryCategories
+            ..clear()
+            ..addAll(valid);
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => message =
+          'تعذر تحميل موافقات الأقسام المحفوظة. تحقق من صلاحيات app_settings.');
+    } finally {
+      if (mounted) setState(() => categoriesLoading = false);
+    }
+  }
+
+  Future<void> saveDiscoveryCategories() async {
+    if (categoriesSaving) return;
+    setState(() { categoriesSaving = true; });
+    try {
+      final db = Supabase.instance.client;
+      await db.from('app_settings').upsert({
+        'key': 'discovery_approved_categories',
+        'value': {'categories': discoveryCategories.toList()..sort()},
+        'updated_by': db.auth.currentUser?.id,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      if (mounted) setState(() => message = 'تم حفظ موافقات الأقسام المحددة.');
+    } catch (_) {
+      if (mounted) setState(() => message =
+          'تعذر حفظ موافقات الأقسام. لم يتغير إعداد النشر.');
+    } finally {
+      if (mounted) setState(() => categoriesSaving = false);
+    }
+  }
+
+  void toggleDiscoveryCategory(String name, bool? checked) {
+    setState(() {
+      if (checked == true) {
+        discoveryCategories.add(name);
+      } else {
+        discoveryCategories.remove(name);
+      }
+    });
+    saveDiscoveryCategories();
+  }
 
   Future<void> loadVideos() async {
     try {
@@ -634,29 +716,24 @@ class _VideoAdminState extends State<_VideoAdmin> {
     const SizedBox(height: 8),
     const Text('اختر الأقسام التي تريد إثراءها، أو اكتب موضوعاً خاصاً. يركز محرك شغف على القرآن والحفظ والتجويد، والدين والأخلاق، وقصص الأنبياء والنساء الصالحات، وتعليم الأطفال والكرتون الهادف، ومهارات الحياة للفتيات كالطبخ والخياطة، والدراسة والعلوم والاختراعات ومشاريع الطلاب والطبخ والخياطة والفكاهة النظيفة، والأخبار اليومية الموثوقة والترندات الإيجابية المفيدة. تُجلب الأخبار والترندات الحديثة من YouTube بترتيب الأحدث خلال آخر 24 ساعة، وتبقى جميع النتائج قيد المراجعة قبل النشر. يبحث في YouTube وWikimedia Commons وInternet Archive وNASA، وتدخل النتائج قائمة المراجعة فقط ولا تُنشر قبل مراجعة كاملة.'),
     const SizedBox(height: 10),
-    const Text('الأقسام الأساسية', style: TextStyle(fontWeight: FontWeight.bold)),
-    ...[
-      'القرآن الكريم', 'تحفيظ القرآن والتجويد', 'الدين والأخلاق',
-      'قصص الأنبياء والصالحين', 'قصص النساء والصالحات',
-      'التربية والقيم والأسرة', 'مهارات الحياة للفتيات',
-      'تعليم الأطفال والكرتون الهادف', 'التعليم والمعرفة',
-      'التحفيز والدراسة', 'المشاريع والابتكار', 'الاختراعات والهندسة',
-      'العلوم والاكتشاف', 'الطبخ', 'الخياطة', 'الفكاهة النظيفة', 'الطبيعة والوثائقيات',
-      'الأخبار اليومية الموثوقة', 'ترندات اليوم المفيدة',
-    ].map((name) => CheckboxListTile(
+    Row(children: [
+      const Expanded(child: Text('الأقسام الأساسية والمساندة', style: TextStyle(fontWeight: FontWeight.bold))),
+      TextButton(onPressed: categoriesLoading || discovering ? null : () {
+        setState(() => discoveryCategories.addAll(allDiscoveryCategories));
+        saveDiscoveryCategories();
+      }, child: const Text('تحديد الكل')),
+      TextButton(onPressed: categoriesLoading || discovering ? null : () {
+        setState(() => discoveryCategories.clear());
+        saveDiscoveryCategories();
+      }, child: const Text('إلغاء الكل')),
+    ]),
+    Text('تم اختيار ${discoveryCategories.length} من ${allDiscoveryCategories.length} قسماً. علامة الصح تحفظ موافقة المدير على تفعيل القسم.', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+    if (categoriesLoading || categoriesSaving) const LinearProgressIndicator(),
+    ...allDiscoveryCategories.map((name) => CheckboxListTile(
       dense: true, contentPadding: EdgeInsets.zero,
       title: Text(name), value: discoveryCategories.contains(name),
-      onChanged: discovering ? null : (checked) => setState(() {
-        if (checked == true) {
-          if (discoveryCategories.length >= 5) {
-            message = 'يمكن اختيار خمسة أقسام كحد أقصى في كل عملية بحث.';
-          } else {
-            discoveryCategories.add(name);
-          }
-        } else {
-          discoveryCategories.remove(name);
-        }
-      }),
+      onChanged: categoriesLoading || discovering ? null
+          : (checked) => toggleDiscoveryCategory(name, checked),
     )),
     const SizedBox(height: 8),
     TextField(controller: discoveryTopic, maxLines: 2,
@@ -671,7 +748,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       icon: discovering ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.travel_explore),
       label: Text(discovering ? 'جارٍ البحث في المصادر...' : 'ابحث واجلب المرشحين للمراجعة'),
     ),
-    const Text('محرك شغف يبحث عبر YouTube وWikimedia Commons وInternet Archive وNASA. كل نتيجة تدخل قائمة المراجعة ولا تُنشر تلقائياً؛ يجب فحص الفيديو كاملاً قبل اعتماده.',
+    const Text('محرك شغف يبحث عبر YouTube وWikimedia Commons وInternet Archive وNASA. تُحفظ موافقات الأقسام، وتخضع النتائج لفحص السلامة قبل تحديد حالة النشر.',
       style: TextStyle(fontSize: 12, color: Colors.black54)),
     const Divider(height: 30),
     const Text('إضافة فيديو يدوياً', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
