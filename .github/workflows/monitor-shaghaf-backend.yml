@@ -1,0 +1,43 @@
+name: Shaghaf backend availability check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *" # GitHub may delay scheduled runs.
+
+permissions:
+  contents: read
+
+jobs:
+  check-supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check required configuration
+        env:
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Missing SUPABASE_ANON_KEY in repository Actions secrets."
+            exit 1
+          fi
+      - name: Check Supabase REST gateway with retries
+        env:
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            code="$(curl --silent --show-error --output /tmp/shaghaf-health.txt --write-out '%{http_code}' \
+              --connect-timeout 10 --max-time 25 \
+              -H "apikey: $SUPABASE_ANON_KEY" \
+              -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+              "https://xdkrvwjkaazaybppxtzc.supabase.co/rest/v1/")" || code="000"
+            if [ "$code" = "200" ]; then
+              echo "Supabase REST gateway responded successfully."
+              exit 0
+            fi
+            echo "Attempt $attempt returned HTTP $code."
+            sleep 10
+          done
+          echo "::error::Supabase REST gateway did not return HTTP 200 after five attempts."
+          exit 1
