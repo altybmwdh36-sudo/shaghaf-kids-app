@@ -7,6 +7,7 @@ import 'device_guard.dart';
 import 'backend.dart';
 import 'media_hub.dart';
 import 'member_settings.dart';
+import 'admin_console.dart';
 import 'experience_hub.dart';
 
 Future<void> main() async {
@@ -437,10 +438,14 @@ class _HomeScreenState extends State<HomeScreen> {
         flexibleSpace: Container(decoration: const BoxDecoration(
           gradient: LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft,
             colors: [Color(0xFF10245C), Color(0xFF1746B5), Color(0xFF294DA8)]))),
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        title: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AdminConsoleScreen())),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('✦ شَغَف ✦', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: Color(0xFFFFD166))),
           Text('أهلاً ${widget.memberName}  •  المشتركون: $_subscriberCount', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70)),
-        ]),
+          ]),
+        ),
         actions: [
           IconButton(tooltip: 'تسجيل الخروج', onPressed: widget.onLogout,
             icon: const Icon(Icons.logout_rounded)),
