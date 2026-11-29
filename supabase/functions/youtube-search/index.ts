@@ -11,17 +11,17 @@ const clean = (value: unknown, max = 1200) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 const blockedTerms = [
-  "porn", "porno", "xxx", "adult video", "adult only", "18 plus", "sexual", "sexually explicit",
+  "porn", "porno", "xxx", "adult", "adult video", "adult only", "18 plus", "sex", "sexual", "sexually explicit",
   "erotic", "hentai", "onlyfans", "nude", "nudes", "naked", "sexy", "seductive", "lingerie",
   "underwear model", "suggestive content",
   "اباحي", "إباحي", "إباحية", "اباحية", "جنس", "جنسي", "جنسية صريحة",
-  "مثير جنسيا", "مثير جنسيًا", "عري", "تعري", "تعري كامل", "للكبار فقط",
-  "محتوى للكبار", "ايحاءات", "إيحاءات", "اغراء", "إغراء", "ملابس داخلية",
+  "مثير جنسيا", "مثير جنسيًا", "الجنس", "الجنسية", "جنسيه", "صور فاضحة", "مقاطع فاضحة", "عري", "تعري", "تعري كامل", "للكبار فقط",
+  "محتوى للكبار", "أفلام للكبار", "مشاهد ساخنة", "ايحاءات", "إيحاءات", "اغراء", "إغراء", "ملابس داخلية",
   "gore", "graphic violence", "beheading", "torture", "execution",
   "دموي", "دماء", "مشاهد عنف", "ذبح", "تعذيب", "إعدام",
   "guaranteed profit", "double your money", "free money", "claim your prize",
   "verify your account", "investment guaranteed", "click this link",
-  "احتيال", "نصب", "اربح المال بسرعة", "ربح مضمون", "استثمار مضمون",
+  "احتيال", "نصب", "اربح المال بسرعة", "ربح مضمون", "استثمار مضمون", "ضاعف أموالك", "أرسل بياناتك",
   "ضاعف اموالك", "اضغط الرابط", "ارسل بياناتك", "كلمة المرور",
   "جائزة مجانية", "اربح هاتف", "تحويل الاموال", "علاج سحري",
 ];
