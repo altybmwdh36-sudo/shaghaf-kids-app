@@ -25,6 +25,23 @@ const clean = (value: unknown, max = 500) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim().slice(0, max) : "";
 
+const unsafeTerms = [
+  "porn", "xxx", "adult only", "nude", "naked", "sexy", "seductive", "lingerie", "sexual",
+  "اباحي", "اباحية", "جنسي", "جنس", "عري", "تعري", "للكبار فقط", "محتوى للكبار",
+  "ايحاءات", "اغراء", "ملابس داخلية", "gore", "graphic violence", "torture", "beheading",
+  "دموي", "ذبح", "تعذيب", "إعدام", "guaranteed profit", "double your money",
+  "free money", "claim your prize", "investment guaranteed", "click this link",
+  "احتيال", "نصب", "ربح مضمون", "استثمار مضمون", "ضاعف اموالك", "اربح المال بسرعة",
+  "اضغط الرابط", "ارسل بياناتك", "كلمة المرور", "جائزة مجانية", "علاج سحري",
+];
+const normalizeSafetyText = (value: string) => value.toLowerCase().normalize("NFKC")
+  .replace(/[\\u064B-\\u065F\\u0670]/g, "").replace(/[أإآ]/g, "ا")
+  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\\s+/g, " ").trim();
+const metadataLooksUnsafe = (value: string) => {
+  const normalized = normalizeSafetyText(value);
+  return unsafeTerms.some((term) => normalized.includes(normalizeSafetyText(term)));
+};
+
 const commonsLicenseAllowed = (license: string) =>
   /^(CC BY 4\.0|CC BY-SA 4\.0|CC BY 3\.0|CC BY-SA 3\.0|CC0 1\.0|Public domain)/i.test(license);
 
@@ -99,6 +116,10 @@ Deno.serve(async (req) => {
     language?: string; source: string;
   }) {
     if (!candidate.title || !candidate.url || seen.has(candidate.url)) return;
+    if (metadataLooksUnsafe(candidate.title + ' ' + candidate.description)) {
+      skipped.push({ title: candidate.title, reason: 'تم رفض بيانات العنوان أو الوصف بواسطة فلتر السلامة الأولي' });
+      return;
+    }
     seen.add(candidate.url);
     const { data: exists } = await db.from("videos").select("id")
       .eq("video_url", candidate.url).maybeSingle();
