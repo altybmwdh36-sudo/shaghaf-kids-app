@@ -119,12 +119,26 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 });
 
 async function getJson(url: URL, userAgent = "ShaghafKidsApp/1.0 (educational discovery)") {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(18000),
-    headers: { "User-Agent": userAgent },
-  });
-  if (!response.ok) throw new Error(`Source returned HTTP ${response.status}`);
-  return await response.json();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(18000),
+      headers: { "User-Agent": userAgent },
+    });
+    if (response.ok) return await response.json();
+
+    const status = response.status;
+    const details = (await response.text().catch(() => "")).slice(0, 220);
+    if (![429, 500, 502, 503, 504].includes(status) || attempt === 3) {
+      throw new Error(`Source returned HTTP ${status}${details ? `: ${details}` : ""}`);
+    }
+
+    const retryAfter = Number(response.headers.get("retry-after") ?? "");
+    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, 12000)
+      : 1500 * (2 ** attempt);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+  throw new Error("Source retry limit reached");
 }
 
 
@@ -410,7 +424,11 @@ Deno.serve(async (req) => {
       created_by: actorUserId,
     });
     if (error) skipped.push({ title: candidate.title, reason: `قاعدة البيانات: ${error.message.slice(0, 260)} (code: ${error.code ?? "unknown"})` });
-    else imported.push({ title: candidate.title, category: candidate.category, source: candidate.source, status });
+    else imported.push({
+      title: candidate.title, category: candidate.category, source: candidate.source, status,
+      moderation_decision: String(moderationResult.decision ?? "review"),
+      moderation_reason: clean(moderationResult.reason ?? moderationResult.details ?? moderationResult.explanation, 220),
+    });
   }
 
   for (const section of sections) {
