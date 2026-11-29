@@ -120,10 +120,11 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                 NavigationDestination(icon: Icon(Icons.video_library_outlined), label: 'الفيديوهات'),
                 NavigationDestination(icon: Icon(Icons.comment_outlined), label: 'التعليقات'),
                 NavigationDestination(icon: Icon(Icons.flag_outlined), label: 'البلاغات'),
+                NavigationDestination(icon: Icon(Icons.people_alt_outlined), label: 'الاشتراكات'),
                 NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'الإعدادات'),
               ]),
             Expanded(child: IndexedStack(index: tab, children: const [
-              _AdminStats(), _VideoAdmin(), _CommentAdmin(), _ReportAdmin(), _SettingsAdmin(),
+              _AdminStats(), _VideoAdmin(), _CommentAdmin(), _ReportAdmin(), _MembershipAdmin(), _SettingsAdmin(),
             ])),
           ])
         : _loginForm(),
@@ -180,6 +181,8 @@ class _AdminStatsState extends State<_AdminStats> {
       final videos = (await db.from('videos').select('id')).length;
       final comments = (await db.from('comments').select('id')).length;
       final pending = (await db.from('comments').select('id').eq('status', 'pending')).length;
+      final views = (await db.from('shaghaf_video_views').select('id')).length;
+      final joinRequests = (await db.from('membership_requests').select('id').eq('status', 'pending')).length;
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day).toUtc();
       final weekStart = DateTime(now.year, now.month, now.day - now.weekday + 1).toUtc();
@@ -187,7 +190,7 @@ class _AdminStatsState extends State<_AdminStats> {
       final newToday = (await db.from('subscribers').select('id').gte('created_at', today.toIso8601String())).length;
       final newWeek = (await db.from('subscribers').select('id').gte('created_at', weekStart.toIso8601String())).length;
       final newMonth = (await db.from('subscribers').select('id').gte('created_at', monthStart.toIso8601String())).length;
-      if (mounted) setState(() => counts = {'إجمالي المشتركين': members, 'مشتركون جدد اليوم': newToday, 'مشتركون جدد هذا الأسبوع': newWeek, 'مشتركون جدد هذا الشهر': newMonth, 'الفيديوهات': videos, 'التعليقات': comments, 'تعليقات قيد المراجعة': pending});
+      if (mounted) setState(() => counts = {'إجمالي المشتركين': members, 'مشتركون جدد اليوم': newToday, 'مشتركون جدد هذا الأسبوع': newWeek, 'مشتركون جدد هذا الشهر': newMonth, 'إجمالي المشاهدات': views, 'طلبات انضمام قيد المراجعة': joinRequests, 'الفيديوهات': videos, 'التعليقات': comments, 'تعليقات قيد المراجعة': pending});
     } catch (_) { if (mounted) setState(() => error = 'تعذر تحميل الإحصائيات. تحقق من الجداول وصلاحيات قاعدة البيانات.'); }
     finally { if (mounted) setState(() => loading = false); }
   }
@@ -842,4 +845,55 @@ class _SettingsAdminState extends State<_SettingsAdmin> {
     OutlinedButton.icon(onPressed: loading ? null : load,
       icon: const Icon(Icons.refresh), label: const Text('إعادة تحميل الإعدادات')),
   ]);
+}
+
+
+class _MembershipAdmin extends StatefulWidget {
+  const _MembershipAdmin();
+  @override
+  State<_MembershipAdmin> createState() => _MembershipAdminState();
+}
+
+class _MembershipAdminState extends State<_MembershipAdmin> {
+  bool loading = true;
+  String? error;
+  List<Map<String, dynamic>> requests = [];
+  List<Map<String, dynamic>> subscribers = [];
+  @override
+  void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    if (mounted) setState(() { loading = true; error = null; });
+    try {
+      final db = Supabase.instance.client;
+      final requestRows = await db.from('membership_requests').select('id,display_name,status,created_at').order('created_at', ascending: false).limit(100);
+      final subscriberRows = await db.from('subscribers').select('id,display_name,created_at').order('created_at', ascending: false).limit(100);
+      if (mounted) setState(() {
+        requests = List<Map<String, dynamic>>.from(requestRows);
+        subscribers = List<Map<String, dynamic>>.from(subscriberRows);
+      });
+    } catch (_) {
+      if (mounted) setState(() => error = 'تعذر تحميل الطلبات والمشتركين. تأكد من تطبيق ترحيل قاعدة البيانات الجديد.');
+    } finally { if (mounted) setState(() => loading = false); }
+  }
+  Future<void> review(Map<String, dynamic> request, bool approve) async {
+    try {
+      await Supabase.instance.client.rpc(approve ? 'approve_shaghaf_membership_request' : 'reject_shaghaf_membership_request', params: {'p_request_id': request['id']});
+      await load();
+    } catch (_) {
+      if (mounted) setState(() => error = 'تعذر تحديث الطلب. تحقق من صلاحية المدير واتصال قاعدة البيانات.');
+    }
+  }
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(onRefresh: load, child: ListView(padding: const EdgeInsets.all(12), children: [
+    Row(children: [const Expanded(child: Text('طلبات الانضمام والمشتركون', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))), IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
+    if (loading) const LinearProgressIndicator(),
+    if (error != null) Padding(padding: const EdgeInsets.all(8), child: Text(error!, style: const TextStyle(color: Colors.red))),
+    Text('طلبات الانضمام (${requests.where((r) => r['status'] == 'pending').length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+    if (requests.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد طلبات انضمام حتى الآن.')),
+    ...requests.map((r) => Card(child: ListTile(title: Text(r['display_name']?.toString() ?? 'عضو جديد'), subtitle: Text('الحالة: ${r['status']} • ${r['created_at']}'), isThreeLine: true, trailing: r['status'] == 'pending' ? Wrap(mainAxisSize: MainAxisSize.min, children: [IconButton(tooltip: 'قبول الطلب', onPressed: () => review(r, true), icon: const Icon(Icons.check_circle, color: Colors.green)), IconButton(tooltip: 'رفض الطلب', onPressed: () => review(r, false), icon: const Icon(Icons.cancel_outlined, color: Colors.red))]) : null))),
+    const Divider(height: 28),
+    Text('المشتركون المعتمدون (${subscribers.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+    if (subscribers.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('لم يتم اعتماد مشتركين بعد.')),
+    ...subscribers.map((s) => Card(child: ListTile(leading: const CircleAvatar(child: Icon(Icons.person_outline)), title: Text(s['display_name']?.toString() ?? 'مشترك'), subtitle: Text('تاريخ الانضمام: ${s['created_at']}')))),
+  ]));
 }
