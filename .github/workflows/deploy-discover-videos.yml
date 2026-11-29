@@ -158,7 +158,8 @@ jobs:
             echo "::warning::Set SUPABASE_ANON_KEY and SHAGHAF_DISCOVERY_CRON_SECRET in GitHub Actions secrets to enable scheduled discovery."
             exit 0
           fi
-          payload='{"categories":["القرآن الكريم","التعليم والمعرفة","الاختراعات والهندسة","العلوم والاكتشاف","الطبخ","الخياطة"],"max_per_section":4}'
+          # The Edge Function reads the manager-approved categories from app_settings.
+          payload='{"max_per_section":4}'
           curl --fail-with-body --silent --show-error \
             -X POST "$SUPABASE_URL/functions/v1/discover-videos" \
             -H "Authorization: Bearer $SHAGHAF_DISCOVERY_CRON_SECRET" \
