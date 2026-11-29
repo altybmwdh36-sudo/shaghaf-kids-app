@@ -333,7 +333,7 @@ Deno.serve(async (req) => {
       allow_comments: false,
       created_by: actorUserId,
     });
-    if (error) skipped.push({ title: candidate.title, reason: "تعذر حفظ المرشح في قاعدة البيانات" });
+    if (error) skipped.push({ title: candidate.title, reason: `قاعدة البيانات: ${error.message.slice(0, 260)} (code: ${error.code ?? "unknown"})` });
     else imported.push({ title: candidate.title, category: candidate.category, source: candidate.source, status });
   }
 
