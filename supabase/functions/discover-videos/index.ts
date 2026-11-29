@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!supabaseUrl || !anonKey || !serviceKey) return json({ error: "Server secrets are not configured." }, 500);
 
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\\s+/i, "");
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const cronSecret = Deno.env.get("SHAGHAF_DISCOVERY_CRON_SECRET");
   const isScheduledRun = !!cronSecret && token === cronSecret;
   let actorUserId: string | null = null;
