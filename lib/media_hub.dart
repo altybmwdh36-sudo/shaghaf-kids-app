@@ -218,7 +218,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       'تعليم الأطفال والكرتون الهادف'}.contains(category)) return 1;
     if (const {'التعليم والمعرفة','التحفيز والدراسة','المشاريع والابتكار',
       'الاختراعات والهندسة','العلوم والاكتشاف'}.contains(category)) return 2;
-    if (const {'الفكاهة النظيفة','الطبيعة والوثائقيات'}.contains(category)) return 3;
+    if (const {'الأخبار اليومية الموثوقة','ترندات اليوم المفيدة'}.contains(category)) return 3;
+    if (const {'الفكاهة النظيفة','الطبيعة والوثائقيات'}.contains(category)) return 4;
     return 4;
   }
 
