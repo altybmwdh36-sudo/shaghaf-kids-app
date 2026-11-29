@@ -588,7 +588,11 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
   String? error;
 
   @override
-  void initState() { super.initState(); initializeVideo(); }
+  void initState() {
+    super.initState();
+    unawaited(recordShaghafVideoView(widget.video.videoUrl));
+    initializeVideo();
+  }
 
   Future<void> initializeVideo() async {
     final youtubeId = widget.video.youtubeId;
