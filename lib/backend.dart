@@ -1,3 +1,5 @@
+import 'dart:math';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 // This project URL is fixed here so it cannot be confused with the API key.
@@ -31,5 +33,47 @@ Future<bool> _initializeBackend() async {
     return false;
   } finally {
     _initializationFuture = null;
+  }
+}
+
+
+/// Stable random installation token. It is pseudonymous and contains no
+/// phone number, email address, advertising ID, or hardware identifier.
+Future<String> getShaghafVisitorId() async {
+  final prefs = await SharedPreferences.getInstance();
+  var id = prefs.getString('shaghaf_visitor_token');
+  if (id != null && RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(id)) return id;
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  id = '${hex.substring(0,8)}-${hex.substring(8,12)}-${hex.substring(12,16)}-${hex.substring(16,20)}-${hex.substring(20)}';
+  await prefs.setString('shaghaf_visitor_token', id);
+  return id;
+}
+
+/// Submit a minimal join request. Local access remains available if offline;
+/// the request is synchronized when the backend is reachable.
+Future<void> submitShaghafJoinRequest(String displayName) async {
+  if (!shaghafBackendReady || displayName.trim().length < 2) return;
+  final visitorId = await getShaghafVisitorId();
+  await Supabase.instance.client.rpc('submit_shaghaf_join_request', params: {
+    'p_display_name': displayName.trim(),
+    'p_device_token': visitorId,
+  });
+}
+
+/// Count one view per installation per video per calendar day.
+Future<void> recordShaghafVideoView(String contentUrl) async {
+  if (!shaghafBackendReady || contentUrl.trim().isEmpty) return;
+  try {
+    final visitorId = await getShaghafVisitorId();
+    await Supabase.instance.client.rpc('record_shaghaf_video_view', params: {
+      'p_content_url': contentUrl.trim(),
+      'p_viewer_token': visitorId,
+    });
+  } catch (_) {
+    // Analytics must never interrupt playback.
   }
 }
