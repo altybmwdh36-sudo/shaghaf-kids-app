@@ -229,9 +229,9 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 20),
             FilledButton(
               onPressed: saving ? null : continueToApp,
-              child: Text(saving ? 'يرجى الانتظار...' : 'دخول مجاني')),
+              child: Text(saving ? 'جارٍ تسجيل اشتراكك...' : 'اشتراك مجاني')),
             const SizedBox(height: 12),
-            const Text('لن نطلب رقم هاتف أو بريدًا إلكترونيًا أو رمز تأكيد في هذه النسخة. يُحفظ الاسم على هذا الجهاز لتبقى مسجلاً عند فتح التطبيق لاحقًا.',
+            const Text('بالضغط على «اشتراك مجاني» يُسجَّل اسمك ضمن مشتركي منصة شغف ويُحتسب في عدّاد المشتركين عند اتصال الإنترنت. لا نطلب رقم هاتف أو بريدًا إلكترونيًا أو رمز تأكيد في هذه النسخة.',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Colors.black54, height: 1.5)),
           ]),
         ),
