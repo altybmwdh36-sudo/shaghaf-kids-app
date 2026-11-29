@@ -339,6 +339,29 @@ class _VideoAdminState extends State<_VideoAdmin> {
     return valueText.length > max ? valueText.substring(0, max) : valueText;
   }
 
+  bool _metadataLooksUnsafe(String value) {
+    final normalized = value.toLowerCase()
+        .replaceAll(RegExp(r'[\\u064B-\\u065F\\u0670]'), '')
+        .replaceAll(RegExp(r'[أإآ]'), 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll(RegExp(r'\\s+'), ' ')
+        .trim();
+    const blocked = <String>[
+      'porn', 'xxx', 'adult only', 'nude', 'naked', 'sexy', 'seductive',
+      'lingerie', 'suggestive content', 'onlyfans', 'sexual',
+      'اباحي', 'اباحية', 'جنسي', 'جنس', 'عري', 'تعري', 'للكبار فقط',
+      'محتوى للكبار', 'ايحاءات', 'اغراء', 'ملابس داخلية',
+      'gore', 'graphic violence', 'torture', 'beheading',
+      'دموي', 'ذبح', 'تعذيب', 'إعدام',
+      'guaranteed profit', 'double your money', 'free money',
+      'claim your prize', 'investment guaranteed', 'click this link',
+      'احتيال', 'نصب', 'ربح مضمون', 'استثمار مضمون', 'ضاعف اموالك',
+      'اربح المال بسرعة', 'اضغط الرابط', 'ارسل بياناتك', 'كلمة المرور',
+      'جائزة مجانية', 'علاج سحري',
+    ];
+    return blocked.any((term) => normalized.contains(term));
+  }
+
   Future<bool> _saveSearchCandidate({
     required String title,
     required String description,
@@ -347,7 +370,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
     required String source,
     String languageName = 'غير محددة',
   }) async {
-    if (title.isEmpty || !url.startsWith('https://')) return false;
+    if (title.isEmpty || !url.startsWith('https://') || _metadataLooksUnsafe('$title $description')) return false;
     final db = Supabase.instance.client;
     final exists = await db.from('videos').select('id')
         .eq('video_url', url).maybeSingle();
