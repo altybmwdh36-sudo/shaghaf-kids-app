@@ -23,6 +23,8 @@ const SECTIONS: Record<string, Section> = {
   "المشاريع والابتكار": { category: "المشاريع والابتكار", terms: "student projects innovation invention entrepreneurship maker education young inventors" },
   "الاختراعات والهندسة": { category: "الاختراعات والهندسة", terms: "inventions engineering technology robotics coding electronics", nasa: "engineering robotics technology invention" },
   "العلوم والاكتشاف": { category: "العلوم والاكتشاف", terms: "science discovery nature space astronomy experiments", nasa: "space science nature astronomy" },
+  "الطبخ": { category: "الطبخ", terms: "educational cooking recipes food preparation kitchen skills healthy meals" },
+  "الخياطة": { category: "الخياطة", terms: "sewing stitching embroidery textile crafts beginner tutorial" },
   "الفكاهة النظيفة": { category: "الفكاهة النظيفة", terms: "family friendly clean comedy children funny educational" },
   "الطبيعة والوثائقيات": { category: "الطبيعة والوثائقيات", terms: "nature wildlife environment documentary", nasa: "Earth nature oceans atmosphere" },
 };
@@ -82,17 +84,23 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!supabaseUrl || !anonKey || !serviceKey) return json({ error: "Server secrets are not configured." }, 500);
 
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-  if (!token) return json({ error: "Authentication required." }, 401);
-  const userClient = createClient(supabaseUrl, anonKey, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: auth, error: authError } = await userClient.auth.getUser(token);
-  if (authError || !auth.user) return json({ error: "Invalid session." }, 401);
-  const { data: profile } = await userClient.from("profiles").select("role")
-    .eq("id", auth.user.id).maybeSingle();
-  if (profile?.role !== "admin") return json({ error: "Admin access required." }, 403);
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\\s+/i, "");
+  const cronSecret = Deno.env.get("SHAGHAF_DISCOVERY_CRON_SECRET");
+  const isScheduledRun = !!cronSecret && token === cronSecret;
+  let actorUserId: string | null = null;
+  if (!isScheduledRun) {
+    if (!token) return json({ error: "Authentication required." }, 401);
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: auth, error: authError } = await userClient.auth.getUser(token);
+    if (authError || !auth.user) return json({ error: "Invalid session." }, 401);
+    const { data: profile } = await userClient.from("profiles").select("role")
+      .eq("id", auth.user.id).maybeSingle();
+    if (profile?.role !== "admin") return json({ error: "Admin access required." }, 403);
+    actorUserId = auth.user.id;
+  }
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
@@ -138,13 +146,62 @@ Deno.serve(async (req) => {
       video_url: candidate.url,
       status: "pending",
       allow_comments: false,
-      created_by: auth.user.id,
+      created_by: actorUserId,
     });
     if (error) skipped.push({ title: candidate.title, reason: "تعذر حفظ المرشح في قاعدة البيانات" });
     else imported.push({ title: candidate.title, category: candidate.category, source: candidate.source });
   }
 
   for (const section of sections) {
+    // Fetch YouTube candidates for this topic; they are still held for admin review.
+    const youtubeKey = Deno.env.get("YOUTUBE_API_KEY");
+    if (youtubeKey) {
+      try {
+        const search = new URL("https://www.googleapis.com/youtube/v3/search");
+        search.search = new URLSearchParams({
+          key: youtubeKey, part: "snippet", type: "video",
+          q: section.terms, maxResults: String(Math.min(maxPerSection, 5)),
+          safeSearch: "strict", videoEmbeddable: "true",
+          relevanceLanguage: "ar", regionCode: "YE", order: "relevance",
+        }).toString();
+        const found = await getJson(search);
+        const items = Array.isArray(found?.items) ? found.items : [];
+        const ids = items.map((v: any) => clean(v?.id?.videoId, 20))
+          .filter((id: string) => /^[A-Za-z0-9_-]{11}$/.test(id));
+        if (ids.length) {
+          const detailsUrl = new URL("https://www.googleapis.com/youtube/v3/videos");
+          detailsUrl.search = new URLSearchParams({
+            key: youtubeKey, part: "contentDetails,status", id: ids.join(","),
+          }).toString();
+          const details = await getJson(detailsUrl);
+          const safeIds = new Set((Array.isArray(details?.items) ? details.items : [])
+            .filter((v: any) => v?.status?.embeddable === true &&
+              v?.contentDetails?.contentRating?.ytRating !== "ytAgeRestricted" &&
+              !(Array.isArray(v?.contentDetails?.regionRestriction?.blocked) &&
+                v.contentDetails.regionRestriction.blocked.includes("YE")) &&
+              !(Array.isArray(v?.contentDetails?.regionRestriction?.allowed) &&
+                !v.contentDetails.regionRestriction.allowed.includes("YE")))
+            .map((v: any) => String(v.id)));
+          for (const item of items) {
+            const id = clean(item?.id?.videoId, 20);
+            const title = clean(item?.snippet?.title, 180);
+            const description = clean(item?.snippet?.description, 1200);
+            if (!safeIds.has(id) || !title ||
+                metadataLooksUnsafe(title + " " + description)) continue;
+            await saveCandidate({
+              title, description, category: section.category,
+              url: `https://www.youtube.com/watch?v=${id}`,
+              language: "العربية أو متعددة اللغات", source: "YouTube Data API",
+            });
+          }
+        }
+      } catch (e) {
+        skipped.push({ title: section.category, reason: `YouTube: ${e instanceof Error ? e.message : "تعذر البحث"}` });
+      }
+    } else {
+      skipped.push({ title: section.category, reason: "لم يتم ضبط YOUTUBE_API_KEY على خادم شغف" });
+    }
+
     // Wikimedia Commons: searchable video files with explicit reusable licenses.
     try {
       const u = new URL("https://commons.wikimedia.org/w/api.php");
@@ -242,10 +299,11 @@ Deno.serve(async (req) => {
   }
 
   return json({
-    sources: ["Wikimedia Commons", "Internet Archive", "NASA (للموضوعات العلمية ذات الصلة)"],
+    sources: ["YouTube Data API", "Wikimedia Commons", "Internet Archive", "NASA (للموضوعات العلمية ذات الصلة)"],
     sections: sections.map((s) => s.category), imported_count: imported.length, imported,
     skipped_count: skipped.length, skipped: skipped.slice(0, 40),
     moderation: "All discovered items are pending. Admin must review the complete video, audio, thumbnail, age suitability and reuse rights before publishing.",
+    trigger: isScheduledRun ? "scheduled" : "admin",
     notice: "Search metadata and reuse licenses do not establish child-safety. Automated content moderation is not yet integrated.",
   });
 });
