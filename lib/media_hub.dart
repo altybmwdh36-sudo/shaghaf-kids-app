@@ -160,37 +160,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     await prefs.setStringList('shaghaf_recent_feed_urls', _recentFeedUrls.toList());
   }
 
-  Future<List<ShaghafVideo>> _fetchFreshSuggestions(SupabaseClient client) async {
-    final topic = _freshTopics[_feedTopicIndex % _freshTopics.length];
-    _feedTopicIndex = (_feedTopicIndex + 1) % _freshTopics.length;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('shaghaf_feed_topic_index', _feedTopicIndex);
-    final response = await client.functions.invoke(
-      'youtube-search',
-      body: {'q': topic, 'category': 'اكتشافات شغف', 'maxResults': 10},
-    );
-    final payload = response.data;
-    if (payload is! Map || payload['success'] != true || payload['videos'] is! List) {
-      return <ShaghafVideo>[];
-    }
-    return (payload['videos'] as List).map<ShaghafVideo>((item) {
-      final data = Map<String, dynamic>.from(item as Map);
-      final id = (data['videoId'] ?? '').toString().trim();
-      final url = (data['url'] ?? data['watchUrl'] ??
-          (id.isEmpty ? '' : 'https://www.youtube.com/watch?v=$id')).toString();
-      return ShaghafVideo(
-        title: (data['title'] ?? '').toString(),
-        description: (data['description'] ?? '').toString(),
-        category: (data['category'] ?? 'متنوع').toString(),
-        thumbnail: (data['thumbnail'] ??
-            (id.isEmpty ? '' : 'https://img.youtube.com/vi/$id/hqdefault.jpg')).toString(),
-        videoUrl: url,
-        sourceName: (data['channelTitle'] ?? 'YouTube').toString(),
-      );
-    }).where((video) => video.title.isNotEmpty &&
-        video.youtubeId != null && !_recentFeedUrls.contains(video.videoUrl)).toList();
-  }
-
   Future<void> _restoreSavedVideos() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('shaghaf_saved_videos') ?? '[]';
@@ -253,6 +222,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     await Share.share(message, subject: video.title);
   }
 
+  // Members search only videos that have passed Shaghaf's admin review.
   Future<void> searchYouTube(String searchTerm) async {
     final term = searchTerm.trim();
     if (term.isEmpty || loadingRemote) return;
@@ -260,68 +230,46 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     setState(() {
       query = term;
       loadingRemote = true;
-      isYouTubeSearch = true;
+      isYouTubeSearch = false;
       connectionMessage = null;
       remoteVideos = [];
     });
     try {
-      if (!shaghafBackendReady && shaghafBackendConfigured) {
-        await initializeShaghafBackend();
-      }
-      if (!shaghafBackendReady) {
-        throw StateError('Shaghaf backend is not ready');
-      }
-      final response = await Supabase.instance.client.functions.invoke(
-        'youtube-search',
-        body: {'q': term, 'category': 'عام', 'maxResults': 10},
-      );
-      final payload = response.data;
-      if (payload is! Map || payload['success'] != true || payload['videos'] is! List) {
-        throw StateError('YouTube search returned an unexpected response');
-      }
-      if (payload['blocked'] == true) {
-        if (mounted) {
-          setState(() {
-            remoteVideos = [];
-            connected = true;
-            connectionMessage = (payload['message'] ?? 'تم رفض البحث لأن الموضوع غير مناسب لسياسة الأمان في شغف.').toString();
-          });
-        }
-        return;
-      }
-      final found = (payload['videos'] as List).map<ShaghafVideo>((item) {
-        final data = Map<String, dynamic>.from(item as Map);
-        final id = (data['videoId'] ?? '').toString().trim();
-        final url = (data['url'] ?? data['watchUrl'] ?? data['videoUrl'] ??
-          data['embedUrl'] ?? (id.isEmpty ? '' : 'https://www.youtube.com/watch?v=$id')).toString();
+      if (!shaghafBackendReady && shaghafBackendConfigured) await initializeShaghafBackend();
+      if (!shaghafBackendReady) throw StateError('Shaghaf backend is not ready');
+      final rows = await Supabase.instance.client.rpc('search_published_videos', params: {
+        'p_query': term, 'p_category': null, 'p_limit': _pageSize, 'p_offset': 0,
+      }) as List<dynamic>;
+      final found = rows.map<ShaghafVideo>((row) {
+        final data = Map<String, dynamic>.from(row as Map);
+        final url = (data['video_url'] ?? '').toString().trim();
+        final youtubeId = YoutubePlayer.convertUrlToId(url);
         return ShaghafVideo(
           title: (data['title'] ?? '').toString(),
           description: (data['description'] ?? '').toString(),
-          category: (data['category'] ?? 'نتائج YouTube').toString(),
-          thumbnail: (data['thumbnail'] ?? (id.isEmpty ? '' : 'https://img.youtube.com/vi/$id/hqdefault.jpg')).toString(),
+          category: (data['category'] ?? 'متنوع').toString(),
+          thumbnail: youtubeId == null ? '' : 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg',
           videoUrl: url,
-          sourceName: (data['channelTitle'] ?? 'YouTube').toString(),
+          sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString(),
         );
-      }).where((v) => v.title.isNotEmpty && v.youtubeId != null).toList();
-      if (mounted) {
-        setState(() {
-          remoteVideos = found;
-          connected = true;
-          connectionMessage = found.isEmpty ? 'لم يعثر YouTube على نتائج لهذا البحث. جرّب عبارة أخرى.' : 'نتائج البحث من YouTube • راجع المحتوى قبل اعتماده للنشر.';
-        });
-      }
+      }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://')).toList();
+      if (mounted) setState(() {
+        remoteVideos = found;
+        hasMoreRemote = rows.length == _pageSize;
+        connected = true;
+        connectionMessage = found.isEmpty
+          ? 'لا توجد فيديوهات منشورة ومراجعة تطابق هذا البحث حالياً.'
+          : 'هذه نتائج منشورة بعد مراجعة شغف.';
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          connected = false;
-          connectionMessage = 'تعذّر البحث في YouTube: ${e is FunctionException ? e.details : e.runtimeType}';
-        });
-      }
+      if (mounted) setState(() {
+        connected = false;
+        connectionMessage = 'تعذّر البحث في فيديوهات شغف: ' + (e is PostgrestException ? e.message : e.runtimeType.toString());
+      });
     } finally {
       if (mounted) setState(() => loadingRemote = false);
     }
   }
-
   Future<void> refreshOnlineVideos({bool loadMore = false}) async {
     if (loadingRemote) return;
     if (mounted) {
@@ -387,31 +335,16 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               '${video.title} ${video.description} ${video.category}'
                   .toLowerCase().contains(query.trim().toLowerCase()))).toList();
 
-      // Rotate educational discovery topics on every fresh feed load.
-      // Recently opened videos are temporarily excluded from the home feed.
-      var items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
-      var feedError = false;
-      if (query.trim().isEmpty && !loadMore) {
-        try {
-          final fresh = await _fetchFreshSuggestions(client);
-          final known = items.map((v) => v.videoUrl).toSet();
-          items = [...fresh.where((v) => known.add(v.videoUrl)), ...items];
-        } catch (_) {
-          feedError = items.isEmpty;
-        }
-      }
+      // Only approved database videos are available to members.
+      final items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
 
       if (mounted) {
         setState(() {
           remoteVideos = loadMore ? [...remoteVideos, ...items] : items;
           hasMoreRemote = rows.length == _pageSize;
-          connected = !feedError;
+          connected = true;
           if (remoteVideos.isEmpty) {
-            connectionMessage = feedError
-                ? 'تعذّر تحميل المقترحات المباشرة. تأكد من نشر دالة youtube-search في Supabase.'
-                : 'لا توجد فيديوهات منشورة أو مقترحات متاحة حالياً. جرّب البحث المباشر.';
-          } else if (libraryItems.isEmpty) {
-            connectionMessage = 'مقترحات مباشرة من YouTube • افحص ملاءمة الفيديو قبل المشاهدة.';
+            connectionMessage = 'لا توجد فيديوهات منشورة ومراجعة حالياً. سيظهر المحتوى بعد اعتماده من إدارة شغف.';
           }
         });
       }
@@ -491,7 +424,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                   onSubmitted: (value) => searchYouTube(value),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: 'ابحث مباشرة في YouTube...' , prefixIcon: const Icon(Icons.search),
+                    hintText: 'ابحث في فيديوهات شغف المنشورة...' , prefixIcon: const Icon(Icons.search),
                     suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
                       IconButton(
                         tooltip: _listening ? 'إيقاف البحث الصوتي' : 'البحث بالصوت',
