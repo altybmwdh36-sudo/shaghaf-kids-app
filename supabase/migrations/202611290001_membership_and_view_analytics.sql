@@ -72,7 +72,7 @@ begin
   if not exists (
     select 1 from public.videos
     where status = 'published' and video_url = p_content_url
-  ) and p_content_url !~* '^https://(www\\.)?(youtube\\.com|youtu\\.be)/' then
+  ) and p_content_url !~* '^https://(www[.]youtube[.]com|youtu[.]be)/' then
     return false;
   end if;
   insert into public.shaghaf_video_views(content_key, viewer_token_hash)
