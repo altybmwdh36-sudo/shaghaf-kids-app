@@ -423,6 +423,8 @@ class _VideoAdminState extends State<_VideoAdmin> {
       'المشاريع والابتكار': 'student projects innovation invention entrepreneurship',
       'الاختراعات والهندسة': 'inventions engineering robotics technology coding',
       'العلوم والاكتشاف': 'science discovery nature space astronomy experiments',
+      'الطبخ': 'educational cooking recipes food preparation kitchen skills healthy meals',
+      'الخياطة': 'sewing stitching embroidery textile crafts beginner tutorial',
       'الفكاهة النظيفة': 'family friendly clean educational comedy',
       'الطبيعة والوثائقيات': 'nature wildlife environment documentary',
       'الأخبار اليومية الموثوقة': 'latest verified news science education technology health environment world news Arabic',
@@ -630,7 +632,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
     const Text('اكتشاف الفيديوهات حسب محتوى شَغَف', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
     const SizedBox(height: 8),
-    const Text('اختر الأقسام التي تريد إثراءها، أو اكتب موضوعاً خاصاً. يركز محرك شغف على القرآن والحفظ والتجويد، والدين والأخلاق، وقصص الأنبياء والنساء الصالحات، وتعليم الأطفال والكرتون الهادف، ومهارات الحياة للفتيات كالطبخ والخياطة، والدراسة والعلوم والاختراعات ومشاريع الطلاب والفكاهة النظيفة، والأخبار اليومية الموثوقة والترندات الإيجابية المفيدة. تُجلب الأخبار والترندات الحديثة من YouTube بترتيب الأحدث خلال آخر 24 ساعة، وتبقى جميع النتائج قيد المراجعة قبل النشر. يبحث في YouTube وWikimedia Commons وInternet Archive وNASA، وتدخل النتائج قائمة المراجعة فقط ولا تُنشر قبل مراجعة كاملة.'),
+    const Text('اختر الأقسام التي تريد إثراءها، أو اكتب موضوعاً خاصاً. يركز محرك شغف على القرآن والحفظ والتجويد، والدين والأخلاق، وقصص الأنبياء والنساء الصالحات، وتعليم الأطفال والكرتون الهادف، ومهارات الحياة للفتيات كالطبخ والخياطة، والدراسة والعلوم والاختراعات ومشاريع الطلاب والطبخ والخياطة والفكاهة النظيفة، والأخبار اليومية الموثوقة والترندات الإيجابية المفيدة. تُجلب الأخبار والترندات الحديثة من YouTube بترتيب الأحدث خلال آخر 24 ساعة، وتبقى جميع النتائج قيد المراجعة قبل النشر. يبحث في YouTube وWikimedia Commons وInternet Archive وNASA، وتدخل النتائج قائمة المراجعة فقط ولا تُنشر قبل مراجعة كاملة.'),
     const SizedBox(height: 10),
     const Text('الأقسام الأساسية', style: TextStyle(fontWeight: FontWeight.bold)),
     ...[
@@ -639,7 +641,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       'التربية والقيم والأسرة', 'مهارات الحياة للفتيات',
       'تعليم الأطفال والكرتون الهادف', 'التعليم والمعرفة',
       'التحفيز والدراسة', 'المشاريع والابتكار', 'الاختراعات والهندسة',
-      'العلوم والاكتشاف', 'الفكاهة النظيفة', 'الطبيعة والوثائقيات',
+      'العلوم والاكتشاف', 'الطبخ', 'الخياطة', 'الفكاهة النظيفة', 'الطبيعة والوثائقيات',
       'الأخبار اليومية الموثوقة', 'ترندات اليوم المفيدة',
     ].map((name) => CheckboxListTile(
       dense: true, contentPadding: EdgeInsets.zero,
