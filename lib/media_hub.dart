@@ -211,6 +211,17 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
 
   bool _blockedWarningShown = false;
+  int _categoryPriority(String category) {
+    if (const {'القرآن الكريم','تحفيظ القرآن والتجويد','الدين والأخلاق',
+      'قصص الأنبياء والصالحين','قصص النساء والصالحات'}.contains(category)) return 0;
+    if (const {'التربية والقيم والأسرة','مهارات الحياة للفتيات',
+      'تعليم الأطفال والكرتون الهادف'}.contains(category)) return 1;
+    if (const {'التعليم والمعرفة','التحفيز والدراسة','المشاريع والابتكار',
+      'الاختراعات والهندسة','العلوم والاكتشاف'}.contains(category)) return 2;
+    if (const {'الفكاهة النظيفة','الطبيعة والوثائقيات'}.contains(category)) return 3;
+    return 4;
+  }
+
 
   Future<void> _showBlockedSearchWarning() async {
     if (!mounted || _blockedWarningShown) return;
@@ -272,6 +283,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString(),
         );
       }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://')).toList();
+      found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
       if (mounted) setState(() {
         remoteVideos = found;
         hasMoreRemote = rows.length == _pageSize;
@@ -365,6 +377,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           (query.trim().isEmpty ||
               '${video.title} ${video.description} ${video.category}'
                   .toLowerCase().contains(query.trim().toLowerCase()))).toList();
+      libraryItems.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
 
       // Only approved database videos are available to members.
       final items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
