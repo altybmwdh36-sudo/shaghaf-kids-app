@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'device_guard.dart';
 import 'backend.dart';
 import 'media_hub.dart';
-import 'admin_console.dart';
 import 'member_settings.dart';
 import 'experience_hub.dart';
 
@@ -371,9 +370,6 @@ class _HomeScreenState extends State<HomeScreen> {
           Text('أهلاً ${widget.memberName}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white70)),
         ]),
         actions: [
-          IconButton(tooltip: 'لوحة الإدارة', onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const AdminConsoleScreen())),
-            icon: const Icon(Icons.admin_panel_settings_outlined)),
           IconButton(tooltip: 'تسجيل الخروج', onPressed: widget.onLogout,
             icon: const Icon(Icons.logout_rounded)),
         ],
