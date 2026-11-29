@@ -453,7 +453,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('اكتشف وشاهد', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 5),
-                Text(connected ? 'فيديوهات ومقترحات عبر الإنترنت' : 'اكتشف فيديوهات شغف عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
+                Text(connected ? 'فيديوهات منشورة ومراجعة من شغف' : 'اكتشف المحتوى المفيد عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
                 if (loadingRemote) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
                 if (connectionMessage != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(connectionMessage!, style: const TextStyle(color: Colors.orange, fontSize: 12))),
                 const SizedBox(height: 12),
