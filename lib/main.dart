@@ -86,8 +86,8 @@ class _ShaghafAppState extends State<ShaghafApp> {
   Future<void> _login(String memberName) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('shaghaf_member_name', memberName.trim());
-    unawaited(initializeShaghafBackend().then((ready) {
-      if (ready) return submitShaghafJoinRequest(memberName);
+    unawaited(initializeShaghafBackend().then((ready) async {
+      if (ready) await submitShaghafJoinRequest(memberName);
     }).catchError((_) {}));
     if (mounted) setState(() => name = memberName.trim());
   }
