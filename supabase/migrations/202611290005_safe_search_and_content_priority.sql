@@ -33,6 +33,10 @@ begin
   v_query := ' ' || trim(v_query) || ' ';
 
   foreach v_term in array v_blocked loop
+    v_term := lower(translate(v_term, 'أإآةى', 'اااهي'));
+    v_term := regexp_replace(v_term, '[ًٌٍَُِّْٰـ]', '', 'g');
+    v_term := regexp_replace(v_term, '[^a-z0-9ء-ي]+', ' ', 'g');
+    v_term := trim(v_term);
     if position(' ' || v_term || ' ' in v_query) > 0 then
       return true;
     end if;
