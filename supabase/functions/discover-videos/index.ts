@@ -34,10 +34,10 @@ const clean = (value: unknown, max = 500) =>
 const unsafeTerms = [
   "porn", "xxx", "adult", "sex", "sexual", "adult only", "nude", "naked", "sexy", "seductive", "lingerie",
   "اباحي", "اباحية", "جنسي", "جنسيه", "الجنس", "الجنسية", "جنس", "عري", "تعري", "صور فاضحه", "مقاطع فاضحه", "للكبار فقط", "محتوى للكبار",
-  "ايحاءات", "اغراء", "ملابس داخلية", "افلام للكبار", "مشاهد ساخنه", "gore", "graphic violence", "torture", "beheading",
+  "ايحاءات", "اغراء", "ملابس داخلية", "ملابس مثيره", "محتوى جنسي", "مقاطع جنسيه", "صور عاريه", "مقاطع عاريه", "مشاهد اباحيه", "افلام اباحيه", "افلام للكبار", "مشاهد ساخنه", "gore", "graphic violence", "torture", "beheading",
   "دموي", "ذبح", "تعذيب", "إعدام", "guaranteed profit", "double your money",
   "free money", "claim your prize", "investment guaranteed", "click this link",
-  "احتيال", "نصب", "ربح مضمون", "استثمار مضمون", "ضاعف اموالك", "اربح المال بسرعة",
+  "احتيال", "نصب", "ربح سريع", "روابط مشبوهه", "بطاقه بنكيه", "ربح مضمون", "استثمار مضمون", "ضاعف اموالك", "اربح المال بسرعة",
   "اضغط الرابط", "ارسل بياناتك", "كلمة المرور", "جائزة مجانية", "علاج سحري",
 ];
 const normalizeSafetyText = (value: string) => value.toLowerCase().normalize("NFKC")
