@@ -184,6 +184,8 @@ class _AdminStatsState extends State<_AdminStats> {
       final pending = (await db.from('comments').select('id').eq('status', 'pending')).length;
       final views = (await db.from('shaghaf_video_views').select('id')).length;
       final topicRows = await db.from('shaghaf_video_views').select('category').limit(10000);
+      final browseRows = await db.from('shaghaf_browse_events').select('event_type').limit(10000);
+      final searchEvents = browseRows.where((row) => row['event_type'] == 'search').length;
       final topicCounts = <String, int>{};
       for (final row in topicRows) {
         final topic = (row['category'] ?? 'غير مصنف').toString();
@@ -198,7 +200,7 @@ class _AdminStatsState extends State<_AdminStats> {
       final newToday = (await db.from('subscribers').select('id').gte('created_at', today.toIso8601String())).length;
       final newWeek = (await db.from('subscribers').select('id').gte('created_at', weekStart.toIso8601String())).length;
       final newMonth = (await db.from('subscribers').select('id').gte('created_at', monthStart.toIso8601String())).length;
-      if (mounted) setState(() { topics = topTopics; counts = {'إجمالي المشتركين': members, 'مشتركون جدد اليوم': newToday, 'مشتركون جدد هذا الأسبوع': newWeek, 'مشتركون جدد هذا الشهر': newMonth, 'إجمالي المشاهدات': views, 'طلبات انضمام قيد المراجعة': joinRequests, 'الفيديوهات': videos, 'التعليقات': comments, 'تعليقات قيد المراجعة': pending, if (topTopics.isNotEmpty) 'الأكثر مشاهدة: ${topTopics.first.key}': topTopics.first.value}; });
+      if (mounted) setState(() { topics = topTopics; counts = {'إجمالي المشتركين': members, 'مشتركون جدد اليوم': newToday, 'مشتركون جدد هذا الأسبوع': newWeek, 'مشتركون جدد هذا الشهر': newMonth, 'إجمالي المشاهدات': views, 'عمليات التصفح': browseRows.length, 'عمليات البحث': searchEvents, 'طلبات انضمام قيد المراجعة': joinRequests, 'الفيديوهات': videos, 'التعليقات': comments, 'تعليقات قيد المراجعة': pending, if (topTopics.isNotEmpty) 'الأكثر مشاهدة: ${topTopics.first.key}': topTopics.first.value}; });
     } catch (_) { if (mounted) setState(() => error = 'تعذر تحميل الإحصائيات. تحقق من الجداول وصلاحيات قاعدة البيانات.'); }
     finally { if (mounted) setState(() => loading = false); }
   }
