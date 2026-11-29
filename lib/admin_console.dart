@@ -153,7 +153,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
         FilledButton.icon(onPressed: busy ? null : signIn,
           icon: const Icon(Icons.lock_open), label: Text(busy ? 'جارٍ التحقق...' : 'دخول آمن')),
         const SizedBox(height: 12),
-        const Text('لا يتم إنشاء حساب مدير من داخل التطبيق. تُمنح الصلاحية من قاعدة البيانات بواسطة مالك المشروع.',
+        const Text('تُتاح لوحة التحكم للحسابات التي اعتمدها مالك منصة شغف فقط.',
           textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54)),
       ]),
     ),
@@ -261,9 +261,11 @@ class _VideoAdminState extends State<_VideoAdmin> {
     'العلوم البحرية والمحيطات', 'الطاقة والموارد', 'النقل والطيران',
     'الهندسة المعمارية والبناء', 'التعليم المالي الأساسي',
   ];
-  final Set<String> discoveryCategories = {'التعليم والمعرفة', 'العلوم والاكتشاف'};
+  final Set<String> discoveryCategories = <String>{};
   bool categoriesLoading = true;
   bool categoriesSaving = false;
+  Future<void> _categorySaveQueue = Future<void>.value();
+  int _categorySaveVersion = 0;
   String language = 'العربية';
   bool busy = false;
   bool discovering = false;
@@ -282,40 +284,62 @@ class _VideoAdminState extends State<_VideoAdmin> {
           .select('value').eq('key', 'discovery_approved_categories').maybeSingle();
       final value = row?['value'];
       final saved = value is Map ? value['categories'] : null;
-      if (saved is List) {
-        final valid = saved.map((e) => e.toString())
-            .where(allDiscoveryCategories.contains).toSet();
-        if (mounted) setState(() {
+      final valid = saved is List
+          ? saved.map((e) => e.toString())
+              .where(allDiscoveryCategories.contains).toSet()
+          : <String>{};
+      if (mounted) {
+        setState(() {
           discoveryCategories
             ..clear()
             ..addAll(valid);
+          message = null;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => message =
-          'تعذر تحميل موافقات الأقسام المحفوظة. تحقق من صلاحيات app_settings.');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          discoveryCategories.clear();
+          message = 'تعذر تحميل موافقات الأقسام المحفوظة: $e';
+        });
+      }
     } finally {
       if (mounted) setState(() => categoriesLoading = false);
     }
   }
 
   Future<void> saveDiscoveryCategories() async {
-    if (categoriesSaving) return;
-    setState(() { categoriesSaving = true; });
+    final snapshot = discoveryCategories.toList()..sort();
+    final version = ++_categorySaveVersion;
+    if (mounted) setState(() => categoriesSaving = true);
+
+    // Serialize writes so rapid checkbox changes cannot overwrite a newer choice.
+    _categorySaveQueue = _categorySaveQueue
+        .catchError((_) {})
+        .then((_) async {
+          final db = Supabase.instance.client;
+          await db.from('app_settings').upsert({
+            'key': 'discovery_approved_categories',
+            'value': {'categories': snapshot},
+            'updated_by': db.auth.currentUser?.id,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          });
+        });
+
     try {
-      final db = Supabase.instance.client;
-      await db.from('app_settings').upsert({
-        'key': 'discovery_approved_categories',
-        'value': {'categories': discoveryCategories.toList()..sort()},
-        'updated_by': db.auth.currentUser?.id,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      });
-      if (mounted) setState(() => message = 'تم حفظ موافقات الأقسام المحددة.');
-    } catch (_) {
-      if (mounted) setState(() => message =
-          'تعذر حفظ موافقات الأقسام. لم يتغير إعداد النشر.');
+      await _categorySaveQueue;
+      if (mounted && version == _categorySaveVersion) {
+        setState(() => message = 'تم حفظ موافقات الأقسام المحددة.');
+      }
+    } catch (e) {
+      if (mounted && version == _categorySaveVersion) {
+        setState(() => message =
+            'تعذر حفظ موافقات الأقسام في قاعدة البيانات: $e');
+      }
     } finally {
-      if (mounted) setState(() => categoriesSaving = false);
+      if (mounted && version == _categorySaveVersion) {
+        setState(() => categoriesSaving = false);
+      }
     }
   }
 
