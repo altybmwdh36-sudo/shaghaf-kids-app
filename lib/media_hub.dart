@@ -215,7 +215,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     if (const {'القرآن الكريم','تحفيظ القرآن والتجويد','الدين والأخلاق',
       'قصص الأنبياء والصالحين','قصص النساء والصالحات'}.contains(category)) return 0;
     if (const {'التربية والقيم والأسرة','مهارات الحياة للفتيات',
-      'تعليم الأطفال والكرتون الهادف'}.contains(category)) return 1;
+      'تعليم الأطفال والكرتون الهادف','الطبخ','الخياطة'}.contains(category)) return 1;
     if (const {'التعليم والمعرفة','التحفيز والدراسة','المشاريع والابتكار',
       'الاختراعات والهندسة','العلوم والاكتشاف'}.contains(category)) return 2;
     if (const {'الأخبار اليومية الموثوقة','ترندات اليوم المفيدة'}.contains(category)) return 3;
