@@ -354,6 +354,43 @@ class _VideoAdminState extends State<_VideoAdmin> {
     saveDiscoveryCategories();
   }
 
+  Future<void> runAutomaticDiscovery() async {
+    if (categoriesLoading || discovering) return;
+    final selected = discoveryCategories.toList()..sort();
+    if (selected.isEmpty) {
+      setState(() => message = 'حدد قسماً واحداً على الأقل واحفظ موافقته قبل تشغيل النشر التلقائي.');
+      return;
+    }
+    setState(() { discovering = true; message = null; });
+    try {
+      // Ensure the latest checkbox state is persisted before the server reads approvals.
+      await _categorySaveQueue;
+      final response = await Supabase.instance.client.functions.invoke(
+        'discover-videos',
+        body: {'categories': selected, 'max_per_section': 4},
+      );
+      final payload = Map<String, dynamic>.from(response.data as Map);
+      final rows = (payload['imported'] as List? ?? const [])
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+      final published = rows.where((row) => row['status'] == 'published').length;
+      final pending = rows.where((row) => row['status'] != 'published').length;
+      final skipped = (payload['skipped_count'] as num?)?.toInt() ?? 0;
+      if (mounted) {
+        setState(() => message =
+            'اكتمل تشغيل محرك النشر التلقائي: نُشر $published فيديو بعد فحص Gemini وتحقق شروط الترخيص، وأُضيف $pending للمراجعة، وتعذر استيراد $skipped نتيجة. الفيديوهات غير المؤكدة تبقى قيد المراجعة.');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => message = 'تعذر تشغيل النشر التلقائي: $e');
+      }
+    } finally {
+      await loadVideos();
+      if (mounted) setState(() => discovering = false);
+    }
+  }
+
   Future<void> loadVideos() async {
     try {
       final db = Supabase.instance.client;
@@ -767,12 +804,20 @@ class _VideoAdminState extends State<_VideoAdmin> {
         border: OutlineInputBorder(),
       )),
     const SizedBox(height: 10),
+    FilledButton.icon(
+      onPressed: categoriesLoading || discovering || discoveryCategories.isEmpty
+          ? null : runAutomaticDiscovery,
+      icon: const Icon(Icons.verified),
+      label: const Text('شغّل النشر التلقائي للأقسام المعتمدة'),
+    ),
+    const Text('يفحص الخادم الفيديو الفعلي عبر Gemini. لا يُنشر تلقائياً إلا المحتوى الواضح عالي الثقة وذو ترخيص إعادة استخدام مؤكد؛ أما YouTube والنتائج غير المؤكدة فتبقى قيد مراجعة المدير.',
+      style: TextStyle(fontSize: 12, color: Colors.black54)),
     FilledButton.tonalIcon(
       onPressed: discovering ? null : discoverVideos,
       icon: discovering ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.travel_explore),
       label: Text(discovering ? 'جارٍ البحث في المصادر...' : 'ابحث واجلب المرشحين للمراجعة'),
     ),
-    const Text('محرك شغف يبحث عبر YouTube وWikimedia Commons وInternet Archive وNASA. تُحفظ موافقات الأقسام، وتخضع النتائج لفحص السلامة قبل تحديد حالة النشر.',
+    const Text('البحث اليدوي يجمع مرشحين للمراجعة. أما النشر التلقائي فيعمل من الخادم للأقسام المعتمدة فقط، وفق فحص الفيديو الفعلي وشروط الترخيص.',
       style: TextStyle(fontSize: 12, color: Colors.black54)),
     const Divider(height: 30),
     const Text('إضافة فيديو يدوياً', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
