@@ -9,24 +9,35 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const clean = (value: unknown, max = 1200) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, max) : "";
 
-// Basic metadata screening is only a precaution; SafeSearch is not a guarantee
-// that every returned video is suitable for every child.
 const blockedTerms = [
-  "porn", "xxx", "adult", "sexual", "erotic", "nude", "naked",
-  "اباحي", "إباحي", "جنس", "جنسي", "عري", "تعري",
-  "gore", "graphic violence", "beheading", "قتل", "دموي", "تعذيب",
+  "porn", "porno", "xxx", "adult video", "sexual", "sexually explicit",
+  "erotic", "hentai", "onlyfans", "nude", "nudes", "naked",
+  "اباحي", "إباحي", "إباحية", "اباحية", "جنس", "جنسي", "جنسية صريحة",
+  "مثير جنسيا", "مثير جنسيًا", "عري", "تعري", "تعري كامل",
+  "gore", "graphic violence", "beheading", "torture", "execution",
+  "دموي", "دماء", "مشاهد عنف", "ذبح", "تعذيب", "إعدام",
 ];
-const looksUnsuitable = (title: string, description: string) => {
-  const text = (title + " " + description).toLocaleLowerCase();
-  return blockedTerms.some((term) => text.includes(term));
+const normalize = (value: string) => value.toLocaleLowerCase()
+  .normalize("NFKC")
+  .replace(/[\u064B-\u065F\u0670]/g, "")
+  .replace(/[أإآ]/g, "ا")
+  .replace(/ة/g, "ه")
+  .replace(/[ـ]/g, " ")
+  .replace(/[^a-z0-9\u0600-\u06FF]+/g, " ")
+  .replace(/\\s+/g, " ")
+  .trim();
+const containsBlockedTerm = (value: string) => {
+  const text = normalize(value);
+  return blockedTerms.some((term) => {
+    const needle = normalize(term);
+    return needle.length > 0 && (" " + text + " ").includes(" " + needle + " ");
+  });
 };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  // Supabase's Edge Function gateway validates the project's anon/publishable
-  // caller key. No admin login is required for this temporary search test.
   if (!req.headers.get("Authorization") && !req.headers.get("apikey")) {
     return json({ error: "Missing Supabase request credentials." }, 401);
   }
@@ -40,62 +51,87 @@ Deno.serve(async (req) => {
   const category = clean(body.category, 100) || "نتائج YouTube";
   const maxResults = Math.max(1, Math.min(Math.floor(Number(body.maxResults) || 5), 10));
   if (q.length < 2) return json({ error: "Search query is too short." }, 400);
+  if (containsBlockedTerm(q)) {
+    return json({ success: true, count: 0, videos: [], blocked: true,
+      message: "تم حجب عبارة البحث لأنها قد تقود إلى محتوى غير مناسب." });
+  }
 
   const searchUrl = new URL("https://www.googleapis.com/youtube/v3/search");
   searchUrl.search = new URLSearchParams({
-    key: apiKey,
-    part: "snippet",
-    type: "video",
-    q,
-    maxResults: String(maxResults),
-    safeSearch: "strict",
-    videoEmbeddable: "true",
-    relevanceLanguage: "ar",
-    regionCode: "YE",
-    order: "relevance",
+    key: apiKey, part: "snippet", type: "video", q,
+    maxResults: String(Math.min(maxResults * 2, 20)),
+    safeSearch: "strict", videoEmbeddable: "true",
+    relevanceLanguage: "ar", regionCode: "YE", order: "relevance",
   }).toString();
 
   try {
     const response = await fetch(searchUrl, { signal: AbortSignal.timeout(15000) });
     const payload = await response.json();
     if (!response.ok) {
-      return json({
-        error: "YouTube API request failed.",
-        details: payload?.error?.message ?? "Unknown API error",
-      }, response.status === 403 ? 503 : 502);
+      return json({ error: "YouTube API request failed.",
+        details: payload?.error?.message ?? "Unknown API error" },
+        response.status === 403 ? 503 : 502);
     }
 
-    const items = Array.isArray(payload.items) ? payload.items : [];
-    const videos = items.flatMap((item: any) => {
+    const candidates = (Array.isArray(payload.items) ? payload.items : []).flatMap((item: any) => {
       const id = clean(item?.id?.videoId, 20);
       const snippet = item?.snippet ?? {};
       const title = clean(snippet.title, 180);
       const description = clean(snippet.description, 1200);
-      if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !title || looksUnsuitable(title, description)) return [];
-      const videoUrl = `https://www.youtube.com/watch?v=${id}`;
-      return [{
-        videoId: id,
-        title,
-        description,
-        category,
-        thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
-        channelTitle: clean(snippet.channelTitle, 160) || "YouTube",
-        publishedAt: clean(snippet.publishedAt, 40),
-        url: videoUrl,
-        watchUrl: videoUrl,
-        embedUrl: `https://www.youtube.com/embed/${id}`,
-      }];
+      if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !title ||
+          containsBlockedTerm(title + " " + description)) return [];
+      return [{ id, title, description, snippet }];
     });
 
+    if (candidates.length === 0) {
+      return json({ success: true, count: 0, videos: [], source: "YouTube Data API",
+        moderation: "Strict SafeSearch plus metadata screening." });
+    }
+
+    // Check YouTube's video-level age restriction and embeddable status.
+    const detailsUrl = new URL("https://www.googleapis.com/youtube/v3/videos");
+    detailsUrl.search = new URLSearchParams({
+      key: apiKey, part: "contentDetails,status",
+      id: candidates.map((v: any) => v.id).join(","),
+    }).toString();
+    const detailsResponse = await fetch(detailsUrl, { signal: AbortSignal.timeout(15000) });
+    if (!detailsResponse.ok) return json({ error: "Unable to verify video safety metadata." }, 502);
+    const detailsPayload = await detailsResponse.json();
+    const detailsById = new Map<string, any>(
+      (Array.isArray(detailsPayload.items) ? detailsPayload.items : [])
+        .map((v: any) => [String(v.id), v]),
+    );
+
+    const videos = candidates.flatMap((candidate: any) => {
+      const details = detailsById.get(candidate.id);
+      if (!details || details.status?.embeddable !== true) return [];
+      if (details.contentDetails?.contentRating?.ytRating === "ytAgeRestricted") return [];
+      const region = details.contentDetails?.regionRestriction;
+      if (Array.isArray(region?.blocked) && region.blocked.includes("YE")) return [];
+      if (Array.isArray(region?.allowed) && !region.allowed.includes("YE")) return [];
+
+      const videoUrl = `https://www.youtube.com/watch?v=${candidate.id}`;
+      return [{
+        videoId: candidate.id,
+        title: candidate.title,
+        description: candidate.description,
+        category,
+        thumbnail: `https://i.ytimg.com/vi/${candidate.id}/hqdefault.jpg`,
+        channelTitle: clean(candidate.snippet.channelTitle, 160) || "YouTube",
+        publishedAt: clean(candidate.snippet.publishedAt, 40),
+        url: videoUrl,
+        watchUrl: videoUrl,
+        embedUrl: `https://www.youtube.com/embed/${candidate.id}`,
+      }];
+    }).slice(0, maxResults);
+
     return json({
-      success: true,
-      count: videos.length,
-      videos,
+      success: true, count: videos.length, videos,
       source: "YouTube Data API",
-      moderation: "Temporary direct-search test. Results are not saved or published to the shared Shaghaf database.",
-      safety: "SafeSearch strict and basic title/description screening are enabled; they cannot guarantee that every video is child-appropriate. Adult supervision is recommended.",
+      moderation: "SafeSearch strict, Arabic/English metadata screening, YouTube age-restriction and embed-status checks.",
+      safety: "These checks reduce risk but cannot inspect every frame, thumbnail, spoken word, or linked website. Do not treat search results as fully approved child-safe content; keep reporting and adult review available.",
     });
   } catch {
-    return json({ error: "Unable to reach YouTube Data API." }, 502);
+    return json({ error: "Unable to reach or verify YouTube Data API." }, 502);
   }
 });
