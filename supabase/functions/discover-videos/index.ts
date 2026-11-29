@@ -1,5 +1,4 @@
-// Dynamic, admin-directed video discovery for Shaghaf.
-// Search candidates from multiple public catalogs. Every candidate stays pending.
+// Dynamic video discovery for Shaghaf with conservative Gemini screening.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -187,7 +186,7 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
     if (!answer) throw new Error("Gemini returned no moderation decision");
     const parsed = JSON.parse(answer);
     const confidence = Number(parsed.confidence);
-    if (typeof parsed.safe !== "boolean" || !Number.isFinite(confidence) ||
+    if (typeof parsed.safe !== "boolean" || !Number.isFinite(confidence) || confidence < 0 || confidence > 1 ||
         !Array.isArray(parsed.concerns) || typeof parsed.explanation !== "string") {
       throw new Error("Gemini returned an invalid moderation decision");
     }
