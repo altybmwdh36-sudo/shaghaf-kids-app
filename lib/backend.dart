@@ -88,8 +88,8 @@ Future<String> getShaghafVisitorId() async {
   return id;
 }
 
-/// Submit a minimal join request. Local access remains available if offline;
-/// the request is synchronized when the backend is reachable.
+/// Register this installation as a free subscriber. The server upserts by a
+/// hashed installation token, so repeated launches do not inflate the count.
 Future<void> submitShaghafJoinRequest(String displayName) async {
   if (!shaghafBackendReady || displayName.trim().length < 2) return;
   final visitorId = await getShaghafVisitorId();
