@@ -106,8 +106,8 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
   const requested = Array.isArray(body.categories)
     ? body.categories.filter((v): v is string => typeof v === "string") : [];
-  if (requested.length > 5) {
-    return json({ error: "اختر خمسة أقسام كحد أقصى في عملية البحث الواحدة، ويمكنك تكرار البحث لبقية الأقسام." }, 400);
+  if (requested.length > 10) {
+    return json({ error: "اختر عشرة أقسام كحد أقصى في عملية البحث الواحدة." }, 400);
   }
   const topic = clean(body.topic, 180);
   if (requested.length === 0 && !topic) {
