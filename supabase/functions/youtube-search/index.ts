@@ -1,3 +1,4 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -45,9 +46,21 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  if (!req.headers.get("Authorization") && !req.headers.get("apikey")) {
-    return json({ error: "Missing Supabase request credentials." }, 401);
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\\s+/i, "");
+  if (!supabaseUrl || !anonKey || !token) {
+    return json({ error: "Administrator authentication is required." }, 401);
   }
+  const userClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: auth, error: authError } = await userClient.auth.getUser(token);
+  if (authError || !auth.user) return json({ error: "Invalid administrator session." }, 401);
+  const { data: profile } = await userClient.from("profiles").select("role")
+    .eq("id", auth.user.id).maybeSingle();
+  if (profile?.role !== "admin") return json({ error: "Admin access required." }, 403);
 
   const apiKey = Deno.env.get("YOUTUBE_API_KEY");
   if (!apiKey) return json({ error: "YouTube API key is not configured on the server." }, 503);
