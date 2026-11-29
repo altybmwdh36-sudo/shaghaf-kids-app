@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -254,6 +255,77 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  bool _speechAvailable = false;
+  bool _listening = false;
+  int _subscriberCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSubscriberCount();
+    _initializeSpeech();
+  }
+
+  Future<void> _initializeSpeech() async {
+    try {
+      final available = await _speech.initialize(
+        onStatus: (status) {
+          if (mounted) setState(() => _listening = status == 'listening');
+        },
+        onError: (_) {
+          if (mounted) setState(() => _listening = false);
+        },
+      );
+      if (mounted) setState(() => _speechAvailable = available);
+    } catch (_) {
+      if (mounted) setState(() => _speechAvailable = false);
+    }
+  }
+
+  Future<void> _loadSubscriberCount() async {
+    final count = await fetchShaghafSubscriberCount();
+    if (mounted && count != null) setState(() => _subscriberCount = count);
+  }
+
+  Future<void> _toggleVoiceSearch() async {
+    if (_listening) {
+      await _speech.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    if (!_speechAvailable) {
+      await _initializeSpeech();
+    }
+    if (!_speechAvailable) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('البحث الصوتي غير متاح على هذا الجهاز حالياً.')),
+        );
+      }
+      return;
+    }
+    await _speech.listen(
+      localeId: 'ar',
+      listenFor: const Duration(seconds: 30),
+      pauseFor: const Duration(seconds: 3),
+      onResult: (result) {
+        if (!mounted) return;
+        setState(() => query = result.recognizedWords);
+        if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
+          setState(() => tab = 1);
+        }
+      },
+    );
+    if (mounted) setState(() => _listening = true);
+  }
+
+  @override
+  void dispose() {
+    _speech.stop();
+    super.dispose();
+  }
+
   static const categories = ['الكل','العلوم والفضاء','الرياضة','الدين والقيم',
     'التربية والأخلاق','القراءة واللغة','الفنون والإبداع','الألغاز والترفيه'];
   static const catalog = <ShaghafItem>[
@@ -367,7 +439,7 @@ class _HomeScreenState extends State<HomeScreen> {
             colors: [Color(0xFF10245C), Color(0xFF1746B5), Color(0xFF294DA8)]))),
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('✦ شَغَف ✦', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: Color(0xFFFFD166))),
-          Text('أهلاً ${widget.memberName}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white70)),
+          Text('أهلاً ${widget.memberName}  •  المشتركون: $_subscriberCount', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70)),
         ]),
         actions: [
           IconButton(tooltip: 'تسجيل الخروج', onPressed: widget.onLogout,
@@ -382,11 +454,26 @@ class _HomeScreenState extends State<HomeScreen> {
             onNameChanged: widget.onNameChanged, onLogout: widget.onLogout)
         : Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(14,14,14,8),
-          child: TextField(onSubmitted: (v) { if (v.trim().isNotEmpty) setState(() => tab = 1); }, onChanged: (v) => setState(() => query = v),
-            decoration: InputDecoration(hintText: 'ابحث عن موضوع أو معرفة...',
-              prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none)))),
+          child: Row(children: [
+            Expanded(child: TextField(
+              onSubmitted: (v) { if (v.trim().isNotEmpty) setState(() => tab = 1); },
+              onChanged: (v) => setState(() => query = v),
+              decoration: InputDecoration(hintText: 'ابحث بالكتابة أو اضغط الميكروفون...',
+                prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none)))),
+            const SizedBox(width: 8),
+            IconButton.filled(
+              tooltip: _listening ? 'إيقاف البحث الصوتي' : 'البحث بالصوت',
+              onPressed: _toggleVoiceSearch,
+              icon: Icon(_listening ? Icons.mic : Icons.mic_none),
+              style: IconButton.styleFrom(
+                backgroundColor: _listening ? Colors.red.shade100 : const Color(0xFFFFE6A1),
+                foregroundColor: const Color(0xFF1746B5),
+                minimumSize: const Size(52, 52),
+              ),
+            ),
+          ])),
         if (query.trim().isNotEmpty) Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 8), child: Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => setState(() => tab = 3), icon: const Icon(Icons.travel_explore), label: const Text('اكتشف الفيديوهات على الإنترنت')))),
         SizedBox(height: 48, child: ListView(scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 10),
