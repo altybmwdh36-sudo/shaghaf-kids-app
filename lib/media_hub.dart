@@ -75,6 +75,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     query = widget.initialQuery;
     searchController.text = query;
     unawaited(_initializeVoiceSearch());
+    unawaited(recordShaghafBrowseEvent('feed_open'));
     _restoreSavedVideos();
     _restoreFeedHistory();
     refreshOnlineVideos();
@@ -255,6 +256,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   Future<void> searchYouTube(String searchTerm) async {
     final term = searchTerm.trim();
     if (term.isEmpty || loadingRemote) return;
+    unawaited(recordShaghafBrowseEvent('search', category: 'بحث الفيديوهات'));
     setState(() {
       query = term;
       loadingRemote = true;
