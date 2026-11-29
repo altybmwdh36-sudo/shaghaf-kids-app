@@ -182,6 +182,13 @@ class _AdminStatsState extends State<_AdminStats> {
       final comments = (await db.from('comments').select('id')).length;
       final pending = (await db.from('comments').select('id').eq('status', 'pending')).length;
       final views = (await db.from('shaghaf_video_views').select('id')).length;
+      final topicRows = await db.from('shaghaf_video_views').select('category').limit(10000);
+      final topicCounts = <String, int>{};
+      for (final row in topicRows) {
+        final topic = (row['category'] ?? 'غير مصنف').toString();
+        topicCounts[topic] = (topicCounts[topic] ?? 0) + 1;
+      }
+      final topTopics = topicCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
       final joinRequests = (await db.from('membership_requests').select('id').eq('status', 'pending')).length;
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day).toUtc();
@@ -190,7 +197,7 @@ class _AdminStatsState extends State<_AdminStats> {
       final newToday = (await db.from('subscribers').select('id').gte('created_at', today.toIso8601String())).length;
       final newWeek = (await db.from('subscribers').select('id').gte('created_at', weekStart.toIso8601String())).length;
       final newMonth = (await db.from('subscribers').select('id').gte('created_at', monthStart.toIso8601String())).length;
-      if (mounted) setState(() => counts = {'إجمالي المشتركين': members, 'مشتركون جدد اليوم': newToday, 'مشتركون جدد هذا الأسبوع': newWeek, 'مشتركون جدد هذا الشهر': newMonth, 'إجمالي المشاهدات': views, 'طلبات انضمام قيد المراجعة': joinRequests, 'الفيديوهات': videos, 'التعليقات': comments, 'تعليقات قيد المراجعة': pending});
+      if (mounted) setState(() => counts = {'إجمالي المشتركين': members, 'مشتركون جدد اليوم': newToday, 'مشتركون جدد هذا الأسبوع': newWeek, 'مشتركون جدد هذا الشهر': newMonth, 'إجمالي المشاهدات': views, 'طلبات انضمام قيد المراجعة': joinRequests, 'الفيديوهات': videos, 'التعليقات': comments, 'تعليقات قيد المراجعة': pending, if (topTopics.isNotEmpty) 'الأكثر مشاهدة: ${topTopics.first.key}': topTopics.first.value});
     } catch (_) { if (mounted) setState(() => error = 'تعذر تحميل الإحصائيات. تحقق من الجداول وصلاحيات قاعدة البيانات.'); }
     finally { if (mounted) setState(() => loading = false); }
   }
@@ -205,6 +212,8 @@ class _AdminStatsState extends State<_AdminStats> {
       ...counts.entries.map((e) => Card(child: ListTile(
         leading: const CircleAvatar(backgroundColor: Color(0xFFE1F0E8), child: Icon(Icons.insights, color: _green)),
         title: Text(e.key), trailing: Text('${e.value}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))))),
+      if (topTopics.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 12), child: Text('ترتيب الموضوعات حسب المشاهدات المسجلة', style: TextStyle(fontWeight: FontWeight.bold))),
+      ...topTopics.take(10).map((entry) => Card(child: ListTile(leading: const Icon(Icons.trending_up, color: _green), title: Text(entry.key), trailing: Text('${entry.value} مشاهدة')))),
       const Padding(padding: EdgeInsets.only(top: 12), child: Text('تعرض هذه اللوحة أعداد المشتركين والفيديوهات والتعليقات المسجلة في قاعدة بيانات شغف.',
         style: TextStyle(color: Colors.black54))),
     ],
