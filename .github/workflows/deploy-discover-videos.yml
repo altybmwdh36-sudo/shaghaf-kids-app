@@ -42,6 +42,25 @@ jobs:
         with:
           version: 2.58.5
 
+      - name: Sync optional discovery secrets to Supabase
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SHAGHAF_DISCOVERY_CRON_SECRET: ${{ secrets.SHAGHAF_DISCOVERY_CRON_SECRET }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          set -euo pipefail
+          secret_args=()
+          [ -n "$GEMINI_API_KEY" ] && secret_args+=("GEMINI_API_KEY=$GEMINI_API_KEY")
+          [ -n "$SHAGHAF_DISCOVERY_CRON_SECRET" ] && secret_args+=("SHAGHAF_DISCOVERY_CRON_SECRET=$SHAGHAF_DISCOVERY_CRON_SECRET")
+          [ -n "$YOUTUBE_API_KEY" ] && secret_args+=("YOUTUBE_API_KEY=$YOUTUBE_API_KEY")
+          if [ "${#secret_args[@]}" -gt 0 ]; then
+            supabase secrets set "${secret_args[@]}" --project-ref xdkrvwjkaazaybppxtzc
+            echo "Synced configured discovery secrets to Supabase."
+          else
+            echo "::warning::No optional discovery secrets were found in GitHub Actions. Automatic moderation/publication requires GEMINI_API_KEY and scheduled runs require SHAGHAF_DISCOVERY_CRON_SECRET."
+          fi
+
       - name: Apply new safe-search and content-priority migration
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -166,8 +185,8 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy youtube-search --project-ref xdkrvwjkaazaybppxtzc --yes
 
-      - name: Automatically discover priority videos daily
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      - name: Automatically discover approved videos in safe batches
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         env:
           SUPABASE_URL: https://xdkrvwjkaazaybppxtzc.supabase.co
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -178,11 +197,15 @@ jobs:
             echo "::warning::Set SUPABASE_ANON_KEY and SHAGHAF_DISCOVERY_CRON_SECRET in GitHub Actions secrets to enable scheduled discovery."
             exit 0
           fi
-          # The Edge Function reads the manager-approved categories from app_settings.
-          payload='{"max_per_section":4}'
-          curl --fail-with-body --silent --show-error \
-            -X POST "$SUPABASE_URL/functions/v1/discover-videos" \
-            -H "Authorization: Bearer $SHAGHAF_DISCOVERY_CRON_SECRET" \
-            -H "apikey: $SUPABASE_ANON_KEY" \
-            -H "Content-Type: application/json" \
-            --data "$payload"
+          # Process the 69 approved categories two at a time to avoid Edge Function timeouts.
+          for offset in $(seq 0 2 68); do
+            payload="$(jq -n --argjson offset "$offset" '{batch_offset: $offset, batch_size: 2, max_per_section: 1}')"
+            echo "Discovering approved category batch starting at $offset"
+            curl --fail-with-body --silent --show-error --max-time 145 \
+              -X POST "$SUPABASE_URL/functions/v1/discover-videos" \
+              -H "Authorization: Bearer $SHAGHAF_DISCOVERY_CRON_SECRET" \
+              -H "apikey: $SUPABASE_ANON_KEY" \
+              -H "Content-Type: application/json" \
+              --data "$payload"
+            echo
+          done
