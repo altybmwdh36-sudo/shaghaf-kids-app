@@ -466,7 +466,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             : 'نوع الخطأ: ' + e.runtimeType.toString();
         setState(() {
           connected = false;
-          connectionMessage = 'تعذّر جلب الفيديوهات من خادم شغف. ' + detail;
+          connectionMessage = remoteVideos.isNotEmpty
+              ? 'الاتصال بالخادم متوقف مؤقتاً؛ نعرض بيانات محفوظة من فيديوهات سبق نشرها. قد لا تعمل بعض الروابط حتى عودة المصدر.'
+              : 'تعذّر جلب الفيديوهات من خادم شغف. ' + detail;
         });
       }
     } finally {
