@@ -66,8 +66,10 @@ Future<void> submitShaghafJoinRequest(String displayName) async {
 
 /// Count one view per installation per video per calendar day.
 Future<void> recordShaghafVideoView(String contentUrl) async {
-  if (!shaghafBackendReady || contentUrl.trim().isEmpty) return;
+  if (contentUrl.trim().isEmpty) return;
   try {
+    final ready = await initializeShaghafBackend();
+    if (!ready) return;
     final visitorId = await getShaghafVisitorId();
     await Supabase.instance.client.rpc('record_shaghaf_video_view', params: {
       'p_content_url': contentUrl.trim(),
