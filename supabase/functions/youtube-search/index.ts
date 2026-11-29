@@ -7,7 +7,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
 });
 const clean = (value: unknown, max = 1200) =>
-  typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, max) : "";
+  typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 const blockedTerms = [
   "porn", "porno", "xxx", "adult video", "sexual", "sexually explicit",
@@ -24,7 +24,7 @@ const normalize = (value: string) => value.toLocaleLowerCase()
   .replace(/ة/g, "ه")
   .replace(/[ـ]/g, " ")
   .replace(/[^a-z0-9\u0600-\u06FF]+/g, " ")
-  .replace(/\\s+/g, " ")
+  .replace(/\s+/g, " ")
   .trim();
 const containsBlockedTerm = (value: string) => {
   const text = normalize(value);
