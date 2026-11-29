@@ -210,10 +210,41 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     await Share.share(message, subject: video.title);
   }
 
+  bool _blockedWarningShown = false;
+
+  Future<void> _showBlockedSearchWarning() async {
+    if (!mounted || _blockedWarningShown) return;
+    _blockedWarningShown = true;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.shield_outlined, color: Colors.red, size: 34),
+        title: const Text('تنبيه من منصة شغف'),
+        content: const Text(
+          'تعذر تنفيذ هذا البحث لأنه يتضمن كلمات أو عبارات تقود إلى محتوى مخالف أو غير مناسب. '
+          'تحافظ منصة شغف على بيئة آمنة ومحترمة للأطفال والعائلات، وتحظر البحث عن العري والمحتوى الجنسي والإيحائي والاحتيال والعنف الصادم. '
+          'يرجى اختيار موضوع تعليمي أو ديني أو أخلاقي أو إبداعي.',
+          textAlign: TextAlign.right,
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('فهمت'),
+          ),
+        ],
+      ),
+    );
+  }
+
   // Members search only videos that have passed Shaghaf's admin review.
   Future<void> searchYouTube(String searchTerm) async {
     final term = searchTerm.trim();
     if (term.isEmpty || loadingRemote) return;
+    if (isShaghafBlockedSearch(term)) {
+      await _showBlockedSearchWarning();
+      return;
+    }
+    _blockedWarningShown = false;
     unawaited(recordShaghafBrowseEvent('search', category: 'بحث الفيديوهات'));
     setState(() {
       query = term;
@@ -260,6 +291,18 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
   Future<void> refreshOnlineVideos({bool loadMore = false}) async {
     if (loadingRemote) return;
+    if (query.trim().isNotEmpty && isShaghafBlockedSearch(query)) {
+      if (mounted) setState(() {
+        remoteVideos = [];
+        hasMoreRemote = false;
+        connected = true;
+        connectionMessage = 'تم إيقاف البحث لحماية مستخدمي منصة شغف.';
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_showBlockedSearchWarning());
+      });
+      return;
+    }
     if (mounted) {
       setState(() {
         loadingRemote = true;
@@ -408,7 +451,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                 const SizedBox(height: 14),
                 TextField(
                   controller: searchController,
-                  onChanged: (value) => setState(() => query = value),
+                  onChanged: (value) => setState(() { query = value; _blockedWarningShown = false; }),
                   onSubmitted: (value) => searchYouTube(value),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
@@ -504,10 +547,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               ),
             )),
           if (videos.isEmpty)
-            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isYouTubeSearch ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة حالياً. ابحث في YouTube من مربع البحث أعلاه.')))),
+            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isYouTubeSearch ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة ومراجعة حالياً. نعمل على إثراء شغف بالمحتوى المفيد والآمن.')))),
           const SliverToBoxAdapter(child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 22),
-            child: Text('تُعرض المقترحات المباشرة من YouTube للاختبار. قد لا تكفي بيانات العنوان والوصف للحكم على ملاءمة كل فيديو؛ راجع المحتوى قبل اعتماده للأطفال.',
+            child: Text('تعرض شغف الفيديوهات التي اجتازت المراجعة واعتمدتها الإدارة. نرحب بالإبلاغ عن أي محتوى غير مناسب للمساعدة في حماية المجتمع.',
               textAlign: TextAlign.center, style: TextStyle(color: Colors.black54, fontSize: 12, height: 1.5)),
           )),
         ],
