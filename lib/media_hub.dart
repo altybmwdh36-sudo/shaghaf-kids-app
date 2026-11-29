@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:video_player/video_player.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -50,6 +51,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   static const int _pageSize = 30;
   bool connected = false;
   String? connectionMessage;
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  bool _speechAvailable = false;
+  bool _listening = false;
   Timer? _connectionRetryTimer;
   final Set<String> _recentFeedUrls = <String>{};
   int _feedTopicIndex = 0;
@@ -70,6 +74,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     WidgetsBinding.instance.addObserver(this);
     query = widget.initialQuery;
     searchController.text = query;
+    unawaited(_initializeVoiceSearch());
     _restoreSavedVideos();
     _restoreFeedHistory();
     refreshOnlineVideos();
@@ -91,8 +96,41 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _connectionRetryTimer?.cancel();
+    _speech.stop();
     searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _initializeVoiceSearch() async {
+    try {
+      final available = await _speech.initialize(
+        onStatus: (status) { if (mounted) setState(() => _listening = status == 'listening'); },
+        onError: (_) { if (mounted) setState(() => _listening = false); },
+      );
+      if (mounted) setState(() => _speechAvailable = available);
+    } catch (_) { if (mounted) setState(() => _speechAvailable = false); }
+  }
+
+  Future<void> _toggleVoiceSearch() async {
+    if (_listening) { await _speech.stop(); if (mounted) setState(() => _listening = false); return; }
+    if (!_speechAvailable) await _initializeVoiceSearch();
+    if (!_speechAvailable) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('البحث الصوتي غير متاح على هذا الجهاز حالياً.')));
+      return;
+    }
+    await _speech.listen(
+      localeId: 'ar',
+      listenFor: const Duration(seconds: 25),
+      pauseFor: const Duration(seconds: 3),
+      onResult: (result) {
+        if (!mounted) return;
+        final words = result.recognizedWords.trim();
+        searchController.value = TextEditingValue(text: words, selection: TextSelection.collapsed(offset: words.length));
+        setState(() => query = words);
+        if (result.finalResult && words.length >= 2) searchYouTube(words);
+      },
+    );
+    if (mounted) setState(() => _listening = true);
   }
 
   bool isYouTubeSearch = false;
@@ -452,7 +490,15 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     hintText: 'ابحث مباشرة في YouTube...' , prefixIcon: const Icon(Icons.search),
-                    suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => searchYouTube(searchController.text)),
+                    suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                        tooltip: _listening ? 'إيقاف البحث الصوتي' : 'البحث بالصوت',
+                        onPressed: _toggleVoiceSearch,
+                        icon: Icon(_listening ? Icons.mic : Icons.mic_none,
+                          color: _listening ? Colors.red : _green),
+                      ),
+                      IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => searchYouTube(searchController.text)),
+                    ]),
                     filled: true, fillColor: Colors.white,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                   ),
@@ -480,6 +526,15 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                                   errorBuilder: (_, __, ___) => Container(color: const Color(0xFF102C43), child: const Icon(Icons.public, color: Colors.white, size: 64))),
                           Container(color: Colors.black.withValues(alpha: 0.16)),
                           const Center(child: CircleAvatar(radius: 30, backgroundColor: Colors.white, child: Icon(Icons.play_arrow_rounded, size: 42, color: _green))),
+                          Positioned(top: 10, left: 10, child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                            decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(20)),
+                            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.swipe_up_rounded, color: Colors.white, size: 16),
+                              SizedBox(width: 4),
+                              Text('اسحب للتقليب', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                            ]),
+                          )),
                           Positioned(bottom: 10, right: 10, child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                             decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(6)),
@@ -639,6 +694,9 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
             child: Row(children: [
               const Icon(Icons.play_circle, color: Colors.white), const SizedBox(width: 8),
               const Expanded(child: Text('مشغّل شغف', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+              const Icon(Icons.swap_vert_rounded, color: Colors.white70, size: 20),
+              const SizedBox(width: 4),
+              const Text('اسحب للتالي', style: TextStyle(color: Colors.white70, fontSize: 11)),
               IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white)),
             ]),
           ),
