@@ -400,19 +400,26 @@ class _VideoAdminState extends State<_VideoAdmin> {
     final selected = discoveryCategories.toList();
     if (discoveryTopic.text.trim().isNotEmpty) selected.add(discoveryTopic.text.trim());
     final topics = <String, String>{
-      'التعليم والمعرفة': 'educational science learning lessons',
-      'التحفيز والدراسة': 'study motivation student success learning',
-      'الاختراعات والهندسة': 'inventions engineering robotics technology',
-      'الدين والأخلاق': 'Islam Islamic education morals Quran',
-      'قصص الأنبياء والصالحين': 'prophets stories Islamic history',
-      'القرآن الكريم': 'Quran recitation education',
-      'العلوم والاكتشاف': 'science discovery nature space astronomy',
+      'القرآن الكريم': 'Quran recitation tajweed Quran education',
+      'تحفيظ القرآن والتجويد': 'Quran memorization hifz tajweed revision',
+      'الدين والأخلاق': 'Islam Islamic education faith morals values',
+      'قصص الأنبياء والصالحين': 'prophets stories Islamic history righteous people',
+      'قصص النساء والصالحات': 'women in Quran righteous Muslim women women scholars',
+      'التربية والقيم والأسرة': 'family education parenting manners modesty hygiene values',
+      'مهارات الحياة للفتيات': 'educational cooking sewing stitching crafts life skills',
+      'تعليم الأطفال والكرتون الهادف': 'educational cartoons children animation learning moral stories',
+      'التعليم والمعرفة': 'educational science learning mathematics school lessons',
+      'التحفيز والدراسة': 'study motivation student success learning inspiration',
+      'المشاريع والابتكار': 'student projects innovation invention entrepreneurship',
+      'الاختراعات والهندسة': 'inventions engineering robotics technology coding',
+      'العلوم والاكتشاف': 'science discovery nature space astronomy experiments',
       'الفكاهة النظيفة': 'family friendly clean educational comedy',
-      'الطبيعة والوثائقيات': 'nature environment documentary',
+      'الطبيعة والوثائقيات': 'nature wildlife environment documentary',
     };
     final nasaTopics = <String, String>{
       'التعليم والمعرفة': 'science education Earth science',
       'الاختراعات والهندسة': 'engineering technology robotics',
+      'المشاريع والابتكار': 'engineering invention technology',
       'العلوم والاكتشاف': 'space science astronomy',
       'الطبيعة والوثائقيات': 'Earth oceans nature',
     };
@@ -425,7 +432,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       try {
         final response = await Supabase.instance.client.functions.invoke(
           'youtube-search',
-          body: {'q': terms, 'category': categoryName, 'maxResults': 5},
+          body: {'q': terms, 'category': categoryName, 'maxResults': 10},
         );
         final payload = Map<String, dynamic>.from(response.data as Map);
         final rawVideos = payload['videos'];
@@ -463,7 +470,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
         final uri = Uri.https('commons.wikimedia.org', '/w/api.php', {
           'action': 'query', 'format': 'json', 'generator': 'search',
           'gsrsearch': 'filetype:video $terms', 'gsrnamespace': '6',
-          'gsrlimit': '4', 'prop': 'imageinfo', 'iiprop': 'url|mime|extmetadata',
+          'gsrlimit': '8', 'prop': 'imageinfo', 'iiprop': 'url|mime|extmetadata',
           'iiextmetadatafilter': 'LicenseShortName|LicenseUrl|Artist|Credit|ImageDescription',
         });
         final data = await _getJson(uri);
@@ -496,7 +503,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       try {
         final q = Uri.https('archive.org', '/advancedsearch.php', {
           'q': 'mediatype:movies AND (title:"$terms" OR description:"$terms")',
-          'fl[]': 'identifier,title,description,creator,licenseurl', 'rows': '4', 'output': 'json',
+          'fl[]': 'identifier,title,description,creator,licenseurl', 'rows': '8', 'output': 'json',
         });
         final data = await _getJson(q);
         final docs = data['response']?['docs'] as List? ?? const [];
@@ -532,7 +539,7 @@ class _VideoAdminState extends State<_VideoAdmin> {
       if (nasaTerm != null) {
         try {
           final uri = Uri.https('images-api.nasa.gov', '/search', {
-            'q': nasaTerm, 'media_type': 'video', 'page_size': '4',
+            'q': nasaTerm, 'media_type': 'video', 'page_size': '8',
           });
           final data = await _getJson(uri);
           final items = data['collection']?['items'] as List? ?? const [];
@@ -607,8 +614,11 @@ class _VideoAdminState extends State<_VideoAdmin> {
     const SizedBox(height: 10),
     const Text('الأقسام الأساسية', style: TextStyle(fontWeight: FontWeight.bold)),
     ...[
-      'التعليم والمعرفة', 'التحفيز والدراسة', 'الاختراعات والهندسة',
-      'الدين والأخلاق', 'قصص الأنبياء والصالحين', 'القرآن الكريم',
+      'القرآن الكريم', 'تحفيظ القرآن والتجويد', 'الدين والأخلاق',
+      'قصص الأنبياء والصالحين', 'قصص النساء والصالحات',
+      'التربية والقيم والأسرة', 'مهارات الحياة للفتيات',
+      'تعليم الأطفال والكرتون الهادف', 'التعليم والمعرفة',
+      'التحفيز والدراسة', 'المشاريع والابتكار', 'الاختراعات والهندسة',
       'العلوم والاكتشاف', 'الفكاهة النظيفة', 'الطبيعة والوثائقيات',
     ].map((name) => CheckboxListTile(
       dense: true, contentPadding: EdgeInsets.zero,
