@@ -55,4 +55,12 @@ jobs:
             exit 1
           fi
           jq -e '.items | type == "array"' response.json >/dev/null
+          jq -e '.sourcesChecked | length == 4' response.json >/dev/null
+          jq -e '.sourceDiagnostics | length == 4 and all(.[]; .status == "ok")' response.json >/dev/null || {
+            echo "::error::One or more free media providers failed."
+            jq '.sourceDiagnostics' response.json
+            exit 1
+          }
           echo "Endpoint response schema passed. Returned items: $(jq '.items | length' response.json)"
+          echo "Per-source results:"
+          jq -r '.sourceDiagnostics[] | "  - \(.source): \(.status), \(.results) result(s)"' response.json
