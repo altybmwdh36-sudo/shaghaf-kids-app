@@ -179,6 +179,73 @@ function isApprovedMediaHost(rawUrl: string): boolean {
   } catch { return false; }
 }
 
+type MetadataDecision = {
+  safe: boolean; categoryMatch: boolean; confidence: number;
+  suggestedCategory: string; explanation: string; provider: string;
+};
+const exhaustedMetadataProviders = new Set<string>();
+
+function extractJsonObject(raw: string): Record<string, unknown> {
+  const value = raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
+  const start = value.indexOf("{"), end = value.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("AI returned no JSON object");
+  return JSON.parse(value.slice(start, end + 1));
+}
+
+// Free-tier text screening rotates across configured providers. It only
+// examines title/description and can never approve a video for publication.
+async function metadataAiCheck(title: string, description: string, expectedCategory: string): Promise<MetadataDecision | null> {
+  const prompt = "صنّف العنوان والوصف فقط لمنصة تعليمية للأطفال واليافعين. لا تدّع أنك شاهدت الفيديو. القسم المتوقع: " +
+    expectedCategory + ". العنوان: " + title + ". الوصف: " + description.slice(0, 1200) +
+    ". افحص مؤشرات المحتوى الجنسي أو التعري أو العنف الصادم أو الكراهية أو التنمر أو التحديات الخطرة أو المخدرات أو التدخين أو الكحول أو المقامرة أو الاحتيال. " +
+    "أعد JSON فقط: {\"safe\":boolean,\"category_match\":boolean,\"confidence\":number,\"suggested_category\":string,\"explanation\":string}. " +
+    "إذا كان الوصف غامضاً فلا تفترض السلامة واجعل الثقة أقل من 0.75.";
+  const providers: Array<{name:string; key?:string; url:string; model:string; kind:"gemini"|"openai"}> = [
+    { name:"Gemini", key:Deno.env.get("GEMINI_API_KEY"), url:"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent", model:"gemini-2.5-flash-lite", kind:"gemini" },
+    { name:"Groq", key:Deno.env.get("GROQ_API_KEY"), url:"https://api.groq.com/openai/v1/chat/completions", model:"llama-3.1-8b-instant", kind:"openai" },
+    { name:"OpenRouter-Free", key:Deno.env.get("OPENROUTER_API_KEY"), url:"https://openrouter.ai/api/v1/chat/completions", model:"meta-llama/llama-3.3-70b-instruct:free", kind:"openai" },
+  ];
+  for (const provider of providers) {
+    if (!provider.key || exhaustedMetadataProviders.has(provider.name)) continue;
+    try {
+      const endpoint = provider.kind === "gemini" ? provider.url + "?key=" + encodeURIComponent(provider.key) : provider.url;
+      const response = await fetch(endpoint, {
+        method:"POST",
+        headers: provider.kind === "gemini" ? {"Content-Type":"application/json"} :
+          {"Content-Type":"application/json","Authorization":"Bearer " + provider.key},
+        body: JSON.stringify(provider.kind === "gemini"
+          ? {contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:"application/json",temperature:0}}
+          : {model:provider.model,messages:[{role:"user",content:prompt}],temperature:0,response_format:{type:"json_object"}}),
+        signal:AbortSignal.timeout(18000),
+      });
+      if (!response.ok) {
+        if ([401,402,403,404,408,413,429,500,502,503,504].includes(response.status)) {
+          exhaustedMetadataProviders.add(provider.name); continue;
+        }
+        throw new Error(provider.name + " HTTP " + response.status);
+      }
+      const payload = await response.json();
+      const raw = provider.kind === "gemini"
+        ? payload?.candidates?.[0]?.content?.parts?.map((part:any)=>part.text ?? "").join("")
+        : payload?.choices?.[0]?.message?.content;
+      if (typeof raw !== "string" || !raw.trim()) throw new Error("Empty AI response");
+      const parsed = extractJsonObject(raw);
+      const confidence = Number(parsed.confidence);
+      if (typeof parsed.safe !== "boolean" || typeof parsed.category_match !== "boolean" ||
+          !Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new Error("Invalid AI decision");
+      const suggested = clean(parsed.suggested_category,100);
+      return {
+        safe:parsed.safe, categoryMatch:parsed.category_match, confidence,
+        suggestedCategory:Object.prototype.hasOwnProperty.call(SECTIONS,suggested) ? suggested : expectedCategory,
+        explanation:clean(parsed.explanation,500), provider:provider.name,
+      };
+    } catch (_) {
+      exhaustedMetadataProviders.add(provider.name);
+    }
+  }
+  return null;
+}
+
 async function geminiVideoCheck(videoUrl: string, title: string, description: string, candidateCategory: string): Promise<GeminiDecision> {
   const apiKey = Deno.env.get("GEMINI_API_KEY");
   if (!apiKey) throw new Error("GEMINI_API_KEY is not configured");
@@ -394,41 +461,60 @@ Deno.serve(async (req) => {
     let moderationResult: Record<string, unknown> = {
       decision: "review",
       reason: metadataFlagged ? "metadata_flagged" : "media_not_inspected",
-      details: metadataFlagged
-        ? "تم حجز الفيديو آلياً لأن العنوان أو الوصف يحتوي على مؤشر سلامة."
-        : "لم يكتمل فحص الفيديو الفعلي أو لم تتوفر شروط النشر التلقائي.",
+      details: metadataFlagged ? "تم حجز الفيديو آلياً بسبب مؤشر في العنوان أو الوصف." :
+        "لم يكتمل الفحص؛ لا يتم النشر اعتماداً على البيانات الوصفية وحدها.",
     };
     let moderationCheckedAt: string | null = null;
-
-    // Automatic publication is limited to known platform categories AND
-    // direct media that Gemini inspected successfully with very high confidence.
-    // YouTube search metadata alone never proves the actual video/audio is safe.
     const categoryEligible = Object.prototype.hasOwnProperty.call(SECTIONS, candidate.category);
-    if (!metadataFlagged && categoryEligible && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
+    let metadataDecision: MetadataDecision | null = null;
+
+    // Rotate between free-tier AI text classifiers. A text-only pass is never
+    // sufficient to publish a video; full media inspection remains mandatory.
+    if (!metadataFlagged && categoryEligible) {
+      metadataDecision = await metadataAiCheck(candidate.title, candidate.description, candidate.category);
+      if (metadataDecision) {
+        moderationProvider = metadataDecision.provider + " (metadata screening)";
+        moderationCheckedAt = new Date().toISOString();
+        moderationResult = {
+          decision: metadataDecision.safe && metadataDecision.categoryMatch && metadataDecision.confidence >= 0.75
+            ? "metadata_passed_video_review_required" : "review",
+          safe: metadataDecision.safe, category_match: metadataDecision.categoryMatch,
+          confidence: metadataDecision.confidence, suggested_category: metadataDecision.suggestedCategory,
+          explanation: metadataDecision.explanation,
+          note: "تحليل العنوان والوصف فقط؛ لا يثبت سلامة الفيديو نفسه.",
+        };
+        if (!metadataDecision.safe || !metadataDecision.categoryMatch || metadataDecision.confidence < 0.75) {
+          discoveryStats.candidates.metadataBlocked++;
+        }
+      }
+    }
+
+    if (!metadataFlagged && categoryEligible && candidate.licenseApproved === true &&
+        metadataDecision?.safe === true && metadataDecision.categoryMatch === true &&
+        metadataDecision.confidence >= 0.75 && Deno.env.get("GEMINI_API_KEY")) {
       try {
         const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description, candidate.category);
-        moderationProvider = "Google Gemini API (gemini-2.5-flash-lite)";
+        moderationProvider = metadataDecision.provider + " + Gemini full-video inspection";
         moderationCheckedAt = new Date().toISOString();
-        moderationResult = { ...decision, decision: decision.safe && decision.categoryMatch && decision.suitabilityScore >= 68 && decision.confidence >= 0.80 &&
-          decision.concerns.length === 0 ? "auto_approved" : "review" };
-        if (categoryEligible && decision.safe && decision.categoryMatch && decision.suitabilityScore >= 68 &&
-            decision.confidence >= 0.80 && decision.concerns.length === 0) {
-          status = "published";
-        }
+        moderationResult = { ...metadataDecision, ...decision, decision: decision.safe && decision.categoryMatch &&
+          decision.suitabilityScore >= 68 && decision.confidence >= 0.80 && decision.concerns.length === 0
+          ? "auto_approved" : "review" };
+        if (decision.safe && decision.categoryMatch && decision.suitabilityScore >= 68 &&
+            decision.confidence >= 0.80 && decision.concerns.length === 0) status = "published";
       } catch (e) {
         discoveryStats.candidates.moderationFailures++;
-        moderationResult = {
-          decision: "review",
-          reason: "moderation_unavailable",
-          details: e instanceof Error ? e.message.slice(0, 300) : "تعذر إكمال الفحص",
-        };
+        moderationResult = { ...moderationResult, decision:"review", reason:"video_inspection_unavailable",
+          details:e instanceof Error ? e.message.slice(0,300) : "تعذر إكمال فحص الفيديو" };
       }
-    } else if (!Deno.env.get("GEMINI_API_KEY")) {
-      moderationResult = { decision: "review", reason: "gemini_key_missing",
-        details: "لم يتم ضبط مفتاح Gemini على خادم Supabase." };
+    } else if (!metadataDecision && !metadataFlagged) {
+      moderationResult = { ...moderationResult, reason:"all_free_metadata_ai_providers_unavailable",
+        details:"تعذرت أدوات التصنيف المجانية أو لم تضبط مفاتيحها؛ يستمر البحث وتبقى النتيجة قيد المراجعة." };
+    } else if (!Deno.env.get("GEMINI_API_KEY") && metadataDecision?.safe) {
+      moderationResult = { ...moderationResult, decision:"review", reason:"full_video_inspection_unavailable",
+        details:"اجتاز العنوان والوصف الفحص الأولي، لكن فحص الفيديو الكامل غير متاح؛ لم يتم النشر التلقائي." };
     } else if (!candidate.licenseApproved) {
-      moderationResult = { decision: "review", reason: "reuse_rights_unverified",
-        details: "حقوق إعادة الاستخدام لم يتم تأكيدها آلياً." };
+      moderationResult = { ...moderationResult, decision:"review", reason:"reuse_rights_unverified",
+        details:"حقوق إعادة الاستخدام لم يتم تأكيدها آلياً." };
     }
 
     const videoPayload = {
