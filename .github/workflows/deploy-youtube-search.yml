@@ -54,6 +54,11 @@ jobs:
             jq '{error,status,detail}' response.json || true
             exit 1
           fi
+          if [ "$(jq -r '.quotaExceeded // false' response.json)" = "true" ]; then
+            echo "YouTube quota is currently exhausted; endpoint correctly reported automatic retry time."
+            jq '{source,quotaExceeded,retryAt}' response.json
+            exit 0
+          fi
           count=$(jq '.items | length' response.json)
           echo "Returned video suggestions: $count"
           if [ "$count" -lt 1 ]; then
