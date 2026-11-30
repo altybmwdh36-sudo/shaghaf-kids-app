@@ -15,14 +15,14 @@ const blockedTerms = [
   "مقاطع فاضحه", "صور فاضحه", "للكبار فقط", "دموي", "ذبح", "تعذيب", "احتيال", "نصب", "ربح مضمون",
 ];
 const normalize = (value: string) => value.toLowerCase().normalize("NFKC")
-  .replace(/[\\u064B-\\u065F\\u0670]/g, "").replace(/[أإآ]/g, "ا")
-  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\\s+/g, " ").trim();
+  .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا")
+  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\s+/g, " ").trim();
 const unsafe = (value: string) => {
   const text = normalize(value);
   return blockedTerms.some((term) => text.includes(normalize(term)));
 };
 const clean = (value: unknown, max = 700) =>
-  typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, max) : "";
+  typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 type Video = { title: string; description: string; category: string; thumbnail: string; videoUrl: string; source: string };
 const requestJson = async (url: string) => {
   const response = await fetch(url, { signal: AbortSignal.timeout(9000), headers: { "User-Agent": "ShaghafKidsPlatform/1.0 (educational video discovery)" } });
@@ -33,7 +33,7 @@ const requestJson = async (url: string) => {
 async function internetArchive(q: string): Promise<Video[]> {
   const url = new URL("https://archive.org/advancedsearch.php");
   url.search = new URLSearchParams({
-    q: `mediatype:movies AND (${q.replace(/[()+\\[\\]{}"]/g, " ")})`,
+    q: `mediatype:movies AND (${q.replace(/[()+\[\]{}"]/g, " ")})`,
     fl: "identifier,title,description",
     rows: "6",
     page: "1",
@@ -82,7 +82,7 @@ async function wikimedia(q: string): Promise<Video[]> {
     const mime = String(info?.mime ?? "").toLowerCase();
     const videoUrl = clean(info?.url, 1000);
     if (!title || !videoUrl.startsWith("https://") || !mime.startsWith("video/") ||
-        !/\\.(mp4|webm|ogv)(?:$|\\?)/i.test(videoUrl) || unsafe(title)) return [];
+        !/\.(mp4|webm|ogv)(?:$|\?)/i.test(videoUrl) || unsafe(title)) return [];
     return [{
       title, description: "ملف فيديو من Wikimedia Commons؛ تحقق من صفحة الملف لمعرفة الترخيص وشروط الاستخدام.",
       category: "مواد تعليمية مفتوحة", thumbnail: clean(info?.thumburl, 1000),
@@ -104,8 +104,8 @@ async function nasa(q: string): Promise<Video[]> {
     try {
       const assets = await requestJson(String(item.href));
       const candidates = Array.isArray(assets) ? assets.filter((x: any) =>
-        typeof x === "string" && /\\.(mp4|m4v)$/i.test(x) && /~orig|~large|~medium/i.test(x)) : [];
-      const videoUrl = candidates[0] ?? (Array.isArray(assets) ? assets.find((x: any) => typeof x === "string" && /\\.(mp4|m4v)$/i.test(x)) : null);
+        typeof x === "string" && /\.(mp4|m4v)$/i.test(x) && /~orig|~large|~medium/i.test(x)) : [];
+      const videoUrl = candidates[0] ?? (Array.isArray(assets) ? assets.find((x: any) => typeof x === "string" && /\.(mp4|m4v)$/i.test(x)) : null);
       if (!videoUrl || !String(videoUrl).startsWith("https://")) return null;
       const preview = Array.isArray(item?.links) ? item.links.find((x: any) => x?.rel === "preview")?.href : "";
       return {
