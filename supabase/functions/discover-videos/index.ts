@@ -146,6 +146,7 @@ async function getJson(url: URL, userAgent = "ShaghafKidsApp/1.0 (educational di
 type GeminiDecision = {
   safe: boolean;
   confidence: number;
+  suitabilityScore: number;
   concerns: string[];
   explanation: string;
 };
@@ -235,7 +236,7 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
     const prompt = `أنت مدقق سلامة محتوى لمنصة تعليمية موجهة للأطفال واليافعين. افحص الفيديو المرفق بالصورة والصوت معاً، وليس العنوان فقط. العنوان: ${title}. الوصف: ${description.slice(0, 1200)}.
 قيّم وجود: محتوى جنسي أو تعرٍ أو إيحاءات، عنف صادم أو دموي، تنمر أو كراهية أو تحرش، ألفاظ بذيئة، تحديات خطرة أو تعليم إيذاء، ترويج مخدرات أو تدخين أو كحول أو مقامرة، احتيال أو روابط مضللة، أو محتوى غير مناسب للعمر. قيّم أيضاً هل المحتوى تعليمي/ترفيهي هادف ومناسب للفئة العمرية 13-17.
 لا تفترض أن المحتوى آمن إذا تعذر فهم جزء من الصوت أو الصورة، أو كانت الجودة ضعيفة، أو لم يكن الفيديو واضحاً. لا تعتبر موضوعات الطبخ والخياطة والعلوم والقرآن والدين والطب والتعليم مخالفة لمجرد موضوعها.
-أعد JSON فقط بالشكل: {"safe":boolean,"confidence":number,"concerns":string[],"explanation":string}. safe=true فقط إذا كان الفيديو واضحاً ومناسباً تماماً ولا توجد أي مؤشرات مقلقة. عند أي شك اجعل safe=false وأضف سبباً. confidence بين 0 و1.`;
+أعد JSON فقط بالشكل: {"safe":boolean,"confidence":number,"suitability_score":number,"concerns":string[],"explanation":string}. safe=true فقط إذا لم يظهر أي محتوى محظور أو خطر وكان الفيديو واضحاً. suitability_score درجة من 0 إلى 100 لمدى فائدة الفيديو وملاءمته وجودته للفئة المستهدفة. لا تمنح درجة مرتفعة لمجرد أن العنوان مناسب. confidence بين 0 و1. عند أي شك في السلامة اجعل safe=false وأضف سبباً.`;
 
     const analysis = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -258,13 +259,16 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
     if (!answer) throw new Error("Gemini returned no moderation decision");
     const parsed = JSON.parse(answer);
     const confidence = Number(parsed.confidence);
+    const suitabilityScore = Number(parsed.suitability_score);
     if (typeof parsed.safe !== "boolean" || !Number.isFinite(confidence) || confidence < 0 || confidence > 1 ||
+        !Number.isFinite(suitabilityScore) || suitabilityScore < 0 || suitabilityScore > 100 ||
         !Array.isArray(parsed.concerns) || typeof parsed.explanation !== "string") {
       throw new Error("Gemini returned an invalid moderation decision");
     }
     return {
       safe: parsed.safe,
       confidence: Math.max(0, Math.min(1, confidence)),
+      suitabilityScore: Math.max(0, Math.min(100, suitabilityScore)),
       concerns: parsed.concerns.map((v: unknown) => clean(v, 160)).filter(Boolean).slice(0, 12),
       explanation: clean(parsed.explanation, 700),
     };
@@ -385,9 +389,10 @@ Deno.serve(async (req) => {
         const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description);
         moderationProvider = "Google Gemini API (gemini-2.5-flash-lite)";
         moderationCheckedAt = new Date().toISOString();
-        moderationResult = { ...decision, decision: decision.safe && decision.confidence >= 0.99 &&
+        moderationResult = { ...decision, decision: decision.safe && decision.suitabilityScore >= 68 && decision.confidence >= 0.80 &&
           decision.concerns.length === 0 ? "auto_approved" : "review" };
-        if (categoryEligible && decision.safe && decision.confidence >= 0.99 && decision.concerns.length === 0) {
+        if (categoryEligible && decision.safe && decision.suitabilityScore >= 68 &&
+            decision.confidence >= 0.80 && decision.concerns.length === 0) {
           status = "published";
         }
       } catch (e) {
@@ -629,7 +634,7 @@ Deno.serve(async (req) => {
     skipped_count: skipped.length, skipped: skipped.slice(0, 40),
     discovery_stats: discoveryStats,
     enabled_categories: allCategories.length,
-    moderation: "Candidates in built-in categories auto-publish only when explicit reuse rights are verified and Gemini inspects the direct media with confidence >= 0.99 and no concerns. YouTube pages and uncertain, unsupported, unlicensed, failed or flagged candidates remain unpublished pending a supported full-media inspection.",
+    moderation: "Candidates in built-in categories auto-publish only when explicit reuse rights are verified and Gemini inspects the direct media with suitability score >= 68/100, confidence >= 0.80 and no safety concerns. YouTube pages and uncertain, unsupported, unlicensed, failed or flagged candidates remain unpublished pending a supported full-media inspection.",
     trigger: "scheduled",
     notice: "Automated screening reduces risk but is not a safety guarantee. Uncertain content is not published automatically."
 
