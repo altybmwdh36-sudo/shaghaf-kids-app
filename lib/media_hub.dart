@@ -378,7 +378,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     try {
       final response = await Supabase.instance.client.functions.invoke(
         'free-media-search',
-        body: <String, dynamic>{'q': term},
+        body: <String, dynamic>{'q': term, 'diagnostic': true},
       );
       final payload = response.data;
       if (payload is Map && payload['items'] is List) {
