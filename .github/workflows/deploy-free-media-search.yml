@@ -42,7 +42,7 @@ jobs:
             exit 1
           fi
           status=$(curl --silent --show-error --output response.json --write-out "%{http_code}" \
-            --max-time 40 \
+            --max-time 60 \
             --request POST "https://xdkrvwjkaazaybppxtzc.supabase.co/functions/v1/free-media-search" \
             --header "Content-Type: application/json" \
             --header "apikey: $SUPABASE_ANON_KEY" \
