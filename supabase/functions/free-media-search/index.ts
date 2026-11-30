@@ -138,21 +138,26 @@ async function libraryOfCongress(q: string): Promise<Video[]> {
       let videoUrl = "";
       let thumbnail = clean(record?.image, 1000);
       for (const resource of resources) {
-        if (resource?.rights_restricted === true || resource?.download_restricted === true) continue;
         const candidates: unknown[] = [];
         const visit = (value: any, depth = 0) => {
-          if (depth > 5 || value == null) return;
+          if (depth > 6 || value == null) return;
           if (typeof value === "string") {
             if (value.startsWith("https://") && /\.mp4(?:$|\?)/i.test(value)) candidates.push(value);
             return;
           }
           if (Array.isArray(value)) { for (const entry of value.slice(0, 30)) visit(entry, depth + 1); return; }
           if (typeof value === "object") {
+            // LOC nests access restrictions inside files[]. Never expose a restricted derivative.
+            if (value.rights_restricted === true || value.download_restricted === true ||
+                value.canDownload === false) return;
             for (const [key, child] of Object.entries(value)) {
-              if (["video_stream", "video", "download", "filename", "derivativeUrl", "files"].includes(key)) visit(child, depth + 1);
+              if (["video_stream", "video", "download", "filename", "derivativeUrl", "files", "streams"].includes(key)) {
+                visit(child, depth + 1);
+              }
             }
           }
         };
+        if (resource?.rights_restricted === true || resource?.download_restricted === true) continue;
         visit(resource);
         if (candidates.length) { videoUrl = String(candidates[0]); break; }
         if (!thumbnail) thumbnail = clean(resource?.thumbnail_url ?? resource?.image, 1000);
@@ -189,12 +194,18 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return json({ error: "This search is not allowed", items: [] }, 400);
     }
 
+    const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress"];
     const providers = await Promise.allSettled([
       internetArchive(q),
       wikimedia(q),
       nasa(q),
       libraryOfCongress(q),
     ]);
+    const sourceDiagnostics = providers.map((provider, index) => ({
+      source: sourceNames[index],
+      status: provider.status === "fulfilled" ? "ok" : "error",
+      results: provider.status === "fulfilled" ? provider.value.length : 0,
+    }));
     const items: Video[] = [];
     const seen = new Set<string>();
     for (const provider of providers) {
@@ -211,7 +222,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     return json({
       items: items.slice(0, 20),
-      sourcesChecked: ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress"],
+      sourcesChecked: sourceNames,
+      sourceDiagnostics,
       reviewed: false,
     });
   } catch {
