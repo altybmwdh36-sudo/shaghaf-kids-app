@@ -324,6 +324,15 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       );
       final payload = response.data;
       if (payload is! Map) return <ShaghafVideo>[];
+      final prefs = await SharedPreferences.getInstance();
+      if (payload['quotaExceeded'] == true) {
+        final retryAt = (payload['retryAt'] as num?)?.toInt();
+        if (retryAt != null) {
+          await prefs.setInt('shaghaf_youtube_quota_retry_at', retryAt);
+        }
+        return <ShaghafVideo>[];
+      }
+      await prefs.remove('shaghaf_youtube_quota_retry_at');
       final rawItems = payload['items'];
       if (rawItems is! List) return <ShaghafVideo>[];
       return rawItems.map<ShaghafVideo>((item) {
@@ -358,7 +367,15 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final prefs = await SharedPreferences.getInstance();
     final cacheId = base64Url.encode(utf8.encode(term.toLowerCase())).replaceAll('=', '');
     final cacheKey = 'shaghaf_external_suggestions_$cacheId';
-    // Reuse recent results for 12 hours to avoid repeatedly consuming API quotas.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final youtubeRetryAt = prefs.getInt('shaghaf_youtube_quota_retry_at') ?? 0;
+    // Retry YouTube automatically as soon as its server-reported quota reset time passes.
+    var results = <ShaghafVideo>[];
+    if (now >= youtubeRetryAt) {
+      results = await _fetchYouTubeFallback(term);
+      if (results.isNotEmpty) return results;
+    }
+    // Reuse alternative-source results while YouTube is cooling down.
     try {
       final cached = prefs.getString(cacheKey);
       if (cached != null) {
@@ -384,7 +401,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       // Ignore malformed or expired local cache.
     }
 
-    var results = await _fetchYouTubeFallback(term);
     if (results.isEmpty && shaghafBackendReady) {
       try {
         final response = await Supabase.instance.client.functions.invoke(
