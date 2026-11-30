@@ -62,7 +62,7 @@ jobs:
 
       - name: Remove extra administrator discovery categories
         env:
-          SUPABASE_ACCESS_TOKEN: \${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
           payload="$(jq -n --arg query "$(cat supabase/migrations/202611300005_remove_admin_discovery_categories.sql)" '{query: $query}')"
