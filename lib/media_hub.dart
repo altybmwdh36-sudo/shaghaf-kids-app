@@ -494,17 +494,24 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://') &&
           !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
-      final suggestions = found.isEmpty ? await _fetchExternalSuggestions(term) : <ShaghafVideo>[];
+      // Always ask the free external providers too; published Shaghaf
+      // results must never prevent the feed from being filled.
+      final suggestions = await _fetchExternalSuggestions(term);
+      final seenUrls = <String>{};
+      final combined = <ShaghafVideo>[
+        ...found.where((video) => seenUrls.add(video.videoUrl)),
+        ...suggestions.where((video) => seenUrls.add(video.videoUrl)),
+      ];
       if (mounted) setState(() {
-        remoteVideos = found.isNotEmpty ? found : suggestions;
-        isExternalSuggestions = found.isEmpty && suggestions.isNotEmpty;
+        remoteVideos = combined;
+        isExternalSuggestions = suggestions.isNotEmpty;
         hasMoreRemote = found.isNotEmpty && rows.length == _pageSize;
         connected = true;
-        connectionMessage = found.isNotEmpty
-          ? 'هذه نتائج منشورة بعد مراجعة شغف.'
+        connectionMessage = combined.isEmpty
+          ? 'لا توجد نتائج من شغف أو المصادر المجانية لهذا البحث حالياً.'
           : suggestions.isNotEmpty
-              ? 'هذه مقترحات من مصادر خارجية وليست فيديوهات منشورة أو مراجعة من شغف.'
-              : 'لا توجد نتائج منشورة أو مقترحات متاحة لهذا البحث حالياً.';
+              ? 'نعرض فيديوهات شغف المنشورة أولاً، ثم مقترحات خارجية غير مراجعة.'
+              : 'هذه نتائج منشورة بعد مراجعة شغف.';
       });
     } catch (e) {
       final suggestions = await _fetchExternalSuggestions(term);
@@ -603,23 +610,31 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       // Cache only rows returned by the published-only query/RPC.
       await _savePublishedFeedCache(libraryItems);
 
-      // Published Shaghaf videos remain first priority. Only when none are
-      // available do we show separately labeled external YouTube suggestions.
+      // On the first page, always combine Shaghaf publications with the
+      // free external providers. Keep Shaghaf items first and deduplicate URLs.
       final items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
-      final suggestions = items.isEmpty && !loadMore
-          ? await _fetchExternalSuggestions(query)
-          : <ShaghafVideo>[];
+      final suggestions = loadMore ? <ShaghafVideo>[] : await _fetchExternalSuggestions(query);
+      final seenUrls = <String>{...remoteVideos.map((v) => v.videoUrl)};
+      final combined = loadMore
+          ? <ShaghafVideo>[
+              ...remoteVideos,
+              ...items.where((video) => seenUrls.add(video.videoUrl)),
+            ]
+          : <ShaghafVideo>[
+              ...items.where((video) => seenUrls.add(video.videoUrl)),
+              ...suggestions.where((video) => seenUrls.add(video.videoUrl)),
+            ];
 
       if (mounted) {
         setState(() {
-          remoteVideos = loadMore ? [...remoteVideos, ...items] : (items.isNotEmpty ? items : suggestions);
-          isExternalSuggestions = items.isEmpty && suggestions.isNotEmpty;
+          remoteVideos = combined;
+          isExternalSuggestions = combined.any((v) => v.sourceName.contains('مقترح خارجي'));
           hasMoreRemote = items.isNotEmpty && rows.length == _pageSize;
           connected = true;
           if (remoteVideos.isEmpty) {
-            connectionMessage = 'لا توجد فيديوهات متاحة حالياً من المصادر المتاحة.';
+            connectionMessage = 'لا توجد فيديوهات متاحة حالياً من شغف أو المصادر المجانية.';
           } else if (isExternalSuggestions) {
-            connectionMessage = 'نعرض مقترحات من مصادر خارجية؛ هذه المقاطع لم تُراجع أو تُنشر من شغف.';
+            connectionMessage = 'فيديوهات شغف المنشورة أولاً، تليها مقترحات خارجية لم تُراجع أو تُنشر من شغف.';
           } else {
             connectionMessage = 'هذه فيديوهات شغف المنشورة.';
           }
@@ -659,7 +674,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   List<ShaghafVideo> get filteredVideos {
     final q = query.trim().toLowerCase();
     final source = showSavedOnly ? savedVideos : allVideos;
-    if (isExternalSuggestions && !showSavedOnly) return source;
     return source.where((video) {
       if (showSavedOnly && !savedVideoUrls.contains(video.videoUrl)) return false;
       final text = '${video.title} ${video.description} ${video.category} ${video.sourceName}'.toLowerCase();
@@ -670,7 +684,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   Future<void> openVideo(int index, List<ShaghafVideo> videos) async {
     if (index < 0 || index >= videos.length) return;
     final selected = videos[index];
-    if (!showSavedOnly && !isExternalSuggestions) {
+    final isExternalVideo = selected.sourceName.contains('مقترح خارجي');
+    if (!showSavedOnly && !isExternalVideo) {
       setState(() => remoteVideos.removeWhere((v) => v.videoUrl == selected.videoUrl));
       await _rememberFeedVideo(selected.videoUrl);
     }
@@ -679,7 +694,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       backgroundColor: Colors.black,
       builder: (context) => _ShaghafVideoPlayer(videos: videos, initialIndex: index),
     );
-    if (mounted && !showSavedOnly && !isExternalSuggestions && query.trim().isEmpty) {
+    if (mounted && !showSavedOnly && query.trim().isEmpty) {
       await refreshOnlineVideos();
     }
   }
@@ -700,7 +715,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('اكتشف وشاهد', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 5),
-                Text(connected ? 'فيديوهات منشورة ومراجعة من شغف' : 'اكتشف المحتوى المفيد عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
+                Text(connected ? 'فيديوهات من شغف ومصادر مجانية متعددة' : 'اكتشف المحتوى المفيد عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
                 if (loadingRemote) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
                 if (connectionMessage != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(connectionMessage!, style: const TextStyle(color: Colors.orange, fontSize: 12))),
                 const SizedBox(height: 12),
@@ -807,10 +822,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               ),
             )),
           if (videos.isEmpty)
-            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isExternalSuggestions ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة ومراجعة حالياً. نعمل على إثراء شغف بالمحتوى المفيد والآمن.')))),
+            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isExternalSuggestions ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات متاحة حالياً. جرّب تحديث الصفحة أو تغيير كلمات البحث.')))),
           const SliverToBoxAdapter(child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 22),
-            child: Text('تعرض شغف الفيديوهات التي اجتازت المراجعة واعتمدتها الإدارة. نرحب بالإبلاغ عن أي محتوى غير مناسب للمساعدة في حماية المجتمع.',
+            child: Text('تُميّز شغف بوضوح بين الفيديوهات المنشورة بعد المراجعة والمقترحات الخارجية التي لم تعتمدها المنصة.',
               textAlign: TextAlign.center, style: TextStyle(color: Colors.black54, fontSize: 12, height: 1.5)),
           )),
         ],
