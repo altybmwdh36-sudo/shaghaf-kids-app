@@ -55,6 +55,26 @@ Deno.serve(async (request) => {
     const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
     if (!response.ok) {
       const detail = (await response.text().catch(() => "")).slice(0, 200);
+      if (response.status === 429) {
+        // YouTube quota resets at midnight Pacific Time. Tell the app when to retry,
+        // so it can use free sources now and automatically return to YouTube later.
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/Los_Angeles",
+          hour: "numeric",
+          minute: "numeric",
+          second: "numeric",
+          hourCycle: "h23",
+        }).formatToParts(new Date());
+        const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+        const elapsedSeconds = part("hour") * 3600 + part("minute") * 60 + part("second");
+        const secondsUntilReset = 24 * 3600 - elapsedSeconds + 300;
+        return json({
+          items: [],
+          source: "youtube",
+          quotaExceeded: true,
+          retryAt: Date.now() + secondsUntilReset * 1000,
+        });
+      }
       return json({ error: "YouTube search failed", status: response.status, detail }, 502);
     }
     const payload = await response.json();
