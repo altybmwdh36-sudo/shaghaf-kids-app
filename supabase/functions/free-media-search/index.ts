@@ -97,7 +97,10 @@ async function pexels(q: string): Promise<Video[]> {
   const videos = Array.isArray(data?.videos) ? data.videos : [];
   return videos.flatMap((row: any) => {
     const title = clean(row?.user?.name ? "Video by " + row.user.name : "Pexels video", 180);
-    const description = "فيديو مجاني من Pexels؛ راجع صفحة المصدر وبيانات المصور.";
+    const photographer = clean(row?.user?.name, 100);
+    const pageUrl = clean(row?.url, 500);
+    const description = "فيديو من Pexels. المصور: " + (photographer || "غير محدد") +
+      (pageUrl.startsWith("https://") ? " • صفحة الفيديو: " + pageUrl : " • https://www.pexels.com");
     const files = Array.isArray(row?.video_files) ? row.video_files : [];
     const file = files.filter((f: any) =>
       String(f?.file_type ?? "").toLowerCase().includes("video/mp4") &&
@@ -121,7 +124,9 @@ async function pixabay(q: string): Promise<Video[]> {
   const hits = Array.isArray(data?.hits) ? data.hits : [];
   return hits.flatMap((row: any) => {
     const title = clean(row?.tags || "Pixabay video", 180);
-    const description = "فيديو من Pixabay؛ راجع ترخيص المحتوى وشروط الاستخدام.";
+    const pageUrl = clean(row?.pageURL, 500);
+    const description = "فيديو من Pixabay؛ راجع ترخيص المحتوى وشروط الاستخدام." +
+      (pageUrl.startsWith("https://") ? " • صفحة المصدر: " + pageUrl : " • https://pixabay.com");
     if (unsafe(title)) return [];
     const variants = [row?.videos?.small, row?.videos?.medium, row?.videos?.large];
     const file = variants.find((v: any) => asVideo(v?.url) && /\.mp4(?:$|\?)/i.test(v.url));
@@ -369,7 +374,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
       if (provider.status !== "fulfilled") continue;
       for (const item of provider.value) {
         const url = item.videoUrl.trim();
-        if (!url.startsWith("https://") || !/\.(mp4|m4v|webm|ogv)(?:$|\?)/i.test(url)) continue;
+        const peerTubeDirect = item.source === "PeerTube" && /^https:\/\/[a-z0-9.-]+\/api\/v1\/videos\//i.test(url);
+        const peerTubeHls = item.source === "PeerTube" && /\.m3u8(?:$|\?)/i.test(url);
+        if (!url.startsWith("https://") || (!peerTubeDirect && !peerTubeHls &&
+            !/\.(mp4|m4v|webm|ogv)(?:$|\?)/i.test(url))) continue;
         if (unsafe(item.title + " " + item.description)) continue;
         if (seen.has(url)) continue;
         seen.add(url);
