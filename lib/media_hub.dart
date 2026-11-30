@@ -308,6 +308,47 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     );
   }
 
+  // Fetch external YouTube suggestions through the Shaghaf Edge Function.
+  // The API key stays on the server; these items are never labeled as reviewed.
+  Future<List<ShaghafVideo>> _fetchYouTubeFallback(String searchTerm) async {
+    final term = searchTerm.trim().isEmpty
+        ? 'تعليم العلوم والفضاء والاختراعات للأطفال والطلاب'
+        : searchTerm.trim();
+    if (term.isEmpty || isShaghafBlockedSearch(term) || !shaghafBackendReady) {
+      return <ShaghafVideo>[];
+    }
+    try {
+      final response = await Supabase.instance.client.functions.invoke(
+        'youtube-search',
+        body: <String, dynamic>{'q': term, 'maxResults': 20},
+      );
+      final payload = response.data;
+      if (payload is! Map) return <ShaghafVideo>[];
+      final rawItems = payload['items'];
+      if (rawItems is! List) return <ShaghafVideo>[];
+      return rawItems.map<ShaghafVideo>((item) {
+        final data = Map<String, dynamic>.from(item as Map);
+        final url = (data['videoUrl'] ?? '').toString().trim();
+        final title = (data['title'] ?? '').toString().trim();
+        final description = (data['description'] ?? '').toString().trim();
+        final category = (data['category'] ?? 'مقترحات YouTube').toString();
+        return ShaghafVideo(
+          title: title,
+          description: description,
+          category: category,
+          thumbnail: (data['thumbnail'] ?? '').toString(),
+          videoUrl: url,
+          sourceName: 'YouTube • مقترح خارجي غير معتمد من شغف',
+        );
+      }).where((video) => video.title.isNotEmpty &&
+          YoutubePlayer.convertUrlToId(video.videoUrl) != null &&
+          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
+    } catch (_) {
+      // YouTube is optional: a failed external source must not break the app.
+      return <ShaghafVideo>[];
+    }
+  }
+
   // Members search only videos that have passed Shaghaf's admin review.
   Future<void> searchYouTube(String searchTerm) async {
     final term = searchTerm.trim();
@@ -355,9 +396,15 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           : 'هذه نتائج منشورة بعد مراجعة شغف.';
       });
     } catch (e) {
+      final suggestions = await _fetchYouTubeFallback(term);
       if (mounted) setState(() {
-        connected = false;
-        connectionMessage = 'تعذّر البحث في فيديوهات شغف: ' + (e is PostgrestException ? e.message : e.runtimeType.toString());
+        remoteVideos = suggestions;
+        isYouTubeSearch = suggestions.isNotEmpty;
+        hasMoreRemote = false;
+        connected = shaghafBackendReady;
+        connectionMessage = suggestions.isNotEmpty
+            ? 'هذه مقترحات من YouTube وليست فيديوهات منشورة أو مراجعة من شغف.'
+            : 'تعذّر البحث حالياً. تحقق من اتصال الإنترنت وإعداد خدمة البحث.';
       });
     } finally {
       if (mounted) setState(() => loadingRemote = false);
@@ -445,31 +492,51 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       // Cache only rows returned by the published-only query/RPC.
       await _savePublishedFeedCache(libraryItems);
 
-      // Only approved database videos are available to members.
+      // Published Shaghaf videos remain first priority. Only when none are
+      // available do we show separately labeled external YouTube suggestions.
       final items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
+      final suggestions = items.isEmpty && !loadMore
+          ? await _fetchYouTubeFallback(query)
+          : <ShaghafVideo>[];
 
       if (mounted) {
         setState(() {
-          remoteVideos = loadMore ? [...remoteVideos, ...items] : items;
-          hasMoreRemote = rows.length == _pageSize;
+          remoteVideos = loadMore ? [...remoteVideos, ...items] : (items.isNotEmpty ? items : suggestions);
+          isYouTubeSearch = items.isEmpty && suggestions.isNotEmpty;
+          hasMoreRemote = items.isNotEmpty && rows.length == _pageSize;
           connected = true;
           if (remoteVideos.isEmpty) {
-            connectionMessage = 'لا توجد فيديوهات متاحة حالياً.';
+            connectionMessage = 'لا توجد فيديوهات متاحة حالياً، وتعذر جلب مقترحات YouTube.';
+          } else if (isYouTubeSearch) {
+            connectionMessage = 'نعرض مقترحات من YouTube؛ هذه المقاطع لم تُراجع أو تُنشر من شغف.';
+          } else {
+            connectionMessage = 'هذه فيديوهات شغف المنشورة.';
           }
         });
       }
     } catch (e) {
-      await _showCachedFeedIfAvailable();
-      if (mounted) {
-        final detail = e is PostgrestException
-            ? 'قاعدة البيانات (' + (e.code ?? 'بدون رمز') + '): ' + e.message
-            : 'نوع الخطأ: ' + e.runtimeType.toString();
+      final suggestions = await _fetchYouTubeFallback(query);
+      if (suggestions.isNotEmpty && mounted) {
         setState(() {
+          remoteVideos = suggestions;
+          isYouTubeSearch = true;
+          hasMoreRemote = false;
           connected = false;
-          connectionMessage = remoteVideos.isNotEmpty
-              ? 'الاتصال بالخادم متوقف مؤقتاً؛ نعرض بيانات محفوظة من فيديوهات سبق نشرها. قد لا تعمل بعض الروابط حتى عودة المصدر.'
-              : 'تعذّر جلب الفيديوهات من خادم شغف. ' + detail;
+          connectionMessage = 'تعذر خادم شغف؛ نعرض مقترحات YouTube الخارجية، وهي غير مراجعة أو منشورة من شغف.';
         });
+      } else {
+        await _showCachedFeedIfAvailable();
+        if (mounted) {
+          final detail = e is PostgrestException
+              ? 'قاعدة البيانات (' + (e.code ?? 'بدون رمز') + '): ' + e.message
+              : 'نوع الخطأ: ' + e.runtimeType.toString();
+          setState(() {
+            connected = false;
+            connectionMessage = remoteVideos.isNotEmpty
+                ? 'الاتصال بالخادم متوقف مؤقتاً؛ نعرض بيانات محفوظة من فيديوهات سبق نشرها. قد لا تعمل بعض الروابط حتى عودة المصدر.'
+                : 'تعذّر جلب الفيديوهات من خادم شغف. ' + detail;
+          });
+        }
       }
     } finally {
       if (mounted) setState(() => loadingRemote = false);
@@ -537,7 +604,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                   onSubmitted: (value) => searchYouTube(value),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: 'ابحث في فيديوهات شغف المنشورة...' , prefixIcon: const Icon(Icons.search),
+                    hintText: 'ابحث في فيديوهات شغف وYouTube...' , prefixIcon: const Icon(Icons.search),
                     suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
                       IconButton(
                         tooltip: _listening ? 'إيقاف البحث الصوتي' : 'البحث بالصوت',
