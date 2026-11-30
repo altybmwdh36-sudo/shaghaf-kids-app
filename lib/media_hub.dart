@@ -55,7 +55,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   bool _speechAvailable = false;
   bool _listening = false;
   Timer? _connectionRetryTimer;
-  final Set<String> _recentFeedUrls = <String>{};
+  int _publishedOffset = 0;
 
   @override
   void initState() {
@@ -66,7 +66,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     unawaited(_initializeVoiceSearch());
     unawaited(recordShaghafBrowseEvent('feed_open'));
     _restoreSavedVideos();
-    _restoreFeedHistory();
     unawaited(_showCachedFeedIfAvailable());
     refreshOnlineVideos();
     // Retry the online library periodically so a connection restored after
@@ -128,26 +127,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   bool showSavedOnly = false;
   final Set<String> savedVideoUrls = <String>{};
   final List<ShaghafVideo> savedVideos = <ShaghafVideo>[];
-
-  Future<void> _restoreFeedHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    _recentFeedUrls
-      ..clear()
-      ..addAll(prefs.getStringList('shaghaf_recent_feed_urls') ?? <String>[]);
-  }
-
-  Future<void> _rememberFeedVideo(String url) async {
-    final value = url.trim();
-    if (value.isEmpty) return;
-    _recentFeedUrls
-      ..remove(value)
-      ..add(value);
-    while (_recentFeedUrls.length > 80) {
-      _recentFeedUrls.remove(_recentFeedUrls.first);
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('shaghaf_recent_feed_urls', _recentFeedUrls.toList());
-  }
 
   // Keep a small on-device copy of already-published metadata. This lets
   // the feed remain browsable when Supabase is temporarily unavailable.
@@ -358,7 +337,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     }
   }
 
-  // Free public providers are the primary discovery path; YouTube is optional fallback only.
+  // Public video providers are the primary discovery path; YouTube is optional fallback only.
   // External results remain clearly labeled as unreviewed suggestions.
   Future<List<ShaghafVideo>> _fetchExternalSuggestions(String searchTerm) async {
     final term = searchTerm.trim().isEmpty
@@ -373,12 +352,12 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final cacheKey = 'shaghaf_external_suggestions_$cacheId';
     var results = <ShaghafVideo>[];
 
-    // 1) Use the newly deployed free-media-search engine first. This avoids
+    // 1) Use the external media-search engine first. This avoids
     // spending YouTube quota or waiting for a quota-limited provider.
     try {
       final response = await Supabase.instance.client.functions.invoke(
         'free-media-search',
-        body: <String, dynamic>{'q': term, 'diagnostic': true},
+        body: <String, dynamic>{'q': term},
       );
       final payload = response.data;
       if (payload is Map && payload['items'] is List) {
@@ -419,7 +398,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       return results;
     }
 
-    // 2) Reuse recent free-source results if the providers are temporarily down.
+    // 2) Reuse recent external-source results if the providers are temporarily down.
     try {
       final cached = prefs.getString(cacheKey);
       if (cached != null) {
@@ -457,7 +436,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
 
   // Members search only videos that have passed Shaghaf's admin review.
-  Future<void> searchYouTube(String searchTerm) async {
+  Future<void> searchVideos(String searchTerm) async {
     final term = searchTerm.trim();
     if (term.isEmpty || loadingRemote) return;
     if (isShaghafBlockedSearch(term)) {
@@ -468,6 +447,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     unawaited(recordShaghafBrowseEvent('search', category: 'بحث الفيديوهات'));
     setState(() {
       query = term;
+      _publishedOffset = 0;
       loadingRemote = true;
       isExternalSuggestions = false;
       connectionMessage = null;
@@ -494,6 +474,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://') &&
           !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
+      _publishedOffset = rows.length;
       // Always ask the free external providers too; published Shaghaf
       // results must never prevent the feed from being filled.
       final suggestions = await _fetchExternalSuggestions(term);
@@ -519,7 +500,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         remoteVideos = suggestions;
         isExternalSuggestions = suggestions.isNotEmpty;
         hasMoreRemote = false;
-        connected = shaghafBackendReady;
+        connected = false;
         connectionMessage = suggestions.isNotEmpty
             ? 'هذه مقترحات من مصادر خارجية وليست فيديوهات منشورة أو مراجعة من شغف.'
             : 'تعذّر البحث حالياً. تحقق من اتصال الإنترنت وإعداد خدمة البحث.';
@@ -530,6 +511,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
   Future<void> refreshOnlineVideos({bool loadMore = false}) async {
     if (loadingRemote) return;
+    if (!loadMore) _publishedOffset = 0;
     if (query.trim().isNotEmpty && isShaghafBlockedSearch(query)) {
       if (mounted) setState(() {
         remoteVideos = [];
@@ -563,7 +545,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
 
       await _restoreFeedHistory();
       final client = Supabase.instance.client;
-      final offset = loadMore ? remoteVideos.length : 0;
+      final offset = loadMore ? _publishedOffset : 0;
       List<dynamic> rows;
 
       // Prefer the paginated search RPC. If it has not been deployed in the
@@ -603,15 +585,18 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           video.videoUrl.startsWith('https://') &&
           !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       libraryItems.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
+      _publishedOffset = offset + rows.length;
 
       // Cache only rows returned by the published-only query/RPC.
       await _savePublishedFeedCache(libraryItems);
 
       // On the first page, always combine Shaghaf publications with the
       // free external providers. Keep Shaghaf items first and deduplicate URLs.
-      final items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
+      final items = libraryItems;
       final suggestions = loadMore ? <ShaghafVideo>[] : await _fetchExternalSuggestions(query);
-      final seenUrls = <String>{...remoteVideos.map((v) => v.videoUrl)};
+      final seenUrls = loadMore
+          ? <String>{...remoteVideos.map((v) => v.videoUrl)}
+          : <String>{};
       final combined = loadMore
           ? <ShaghafVideo>[
               ...remoteVideos,
@@ -683,20 +668,13 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
 
   Future<void> openVideo(int index, List<ShaghafVideo> videos) async {
     if (index < 0 || index >= videos.length) return;
-    final selected = videos[index];
-    final isExternalVideo = selected.sourceName.contains('مقترح خارجي');
-    if (!showSavedOnly && !isExternalVideo) {
-      setState(() => remoteVideos.removeWhere((v) => v.videoUrl == selected.videoUrl));
-      await _rememberFeedVideo(selected.videoUrl);
-    }
+    // Opening a video must not remove it from the feed or change pagination.
+    final playerItems = List<ShaghafVideo>.unmodifiable(videos);
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true, useSafeArea: true,
       backgroundColor: Colors.black,
-      builder: (context) => _ShaghafVideoPlayer(videos: videos, initialIndex: index),
+      builder: (context) => _ShaghafVideoPlayer(videos: playerItems, initialIndex: index),
     );
-    if (mounted && !showSavedOnly && query.trim().isEmpty) {
-      await refreshOnlineVideos();
-    }
   }
 
   @override
@@ -727,7 +705,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                 TextField(
                   controller: searchController,
                   onChanged: (value) => setState(() { query = value; _blockedWarningShown = false; }),
-                  onSubmitted: (value) => searchYouTube(value),
+                  onSubmitted: (value) => searchVideos(value),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     hintText: 'ابحث في فيديوهات شغف ومصادر الفيديو المتنوعة...' , prefixIcon: const Icon(Icons.search),
@@ -738,7 +716,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                         icon: Icon(_listening ? Icons.mic : Icons.mic_none,
                           color: _listening ? Colors.red : _green),
                       ),
-                      IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => searchYouTube(searchController.text)),
+                      IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => searchVideos(searchController.text)),
                     ]),
                     filled: true, fillColor: Colors.white,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
@@ -865,7 +843,7 @@ class _ShaghafVideoPlayerState extends State<_ShaghafVideoPlayer> {
       controller: pageController,
       scrollDirection: Axis.vertical,
       itemCount: widget.videos.length,
-      itemBuilder: (context, index) => _ShaghafVideoPage(video: widget.videos[index]),
+      itemBuilder: (context, index) => _ShaghafVideoPage(key: ValueKey(widget.videos[index].videoUrl), video: widget.videos[index]),
     ),
   );
 }
@@ -892,6 +870,19 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
 
   Future<void> initializeVideo() async {
     final youtubeId = widget.video.youtubeId;
+    final uri = Uri.tryParse(widget.video.videoUrl);
+    final isDirectVideo = uri != null &&
+        uri.scheme == 'https' &&
+        RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)$', caseSensitive: false).hasMatch(uri.path);
+    if (youtubeId == null && !isDirectVideo) {
+      if (mounted) {
+        setState(() {
+          loading = false;
+          error = 'رابط الفيديو ليس رابط تشغيل مباشر مدعوماً من مشغّل شغف.';
+        });
+      }
+      return;
+    }
     if (youtubeId != null) {
       try {
         final nextYoutube = YoutubePlayerController(
@@ -905,14 +896,14 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
       }
       return;
     }
-    final next = VideoPlayerController.networkUrl(Uri.parse(widget.video.videoUrl));
+    final next = VideoPlayerController.networkUrl(uri!);
     try {
       await next.initialize().timeout(const Duration(seconds: 25));
       await next.setLooping(false);
       await next.setVolume(1.0);
+      await next.play();
       if (!mounted) { await next.dispose(); return; }
       setState(() { controller = next; loading = false; });
-      await next.play();
     } catch (_) {
       await next.dispose();
       if (mounted) setState(() { loading = false; error = 'تعذّر تحميل الفيديو. تحقق من اتصال الإنترنت وحاول مجدداً.'; });
