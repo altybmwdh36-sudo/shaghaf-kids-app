@@ -144,19 +144,38 @@ Deno.serve(async (request) => {
   try {
     const body = await request.json().catch(() => ({}));
     const q = typeof body?.q === "string" ? body.q.trim().slice(0, 100) : "";
-    if (q.length < 2 || unsafe(q)) return json({ items: [], source: "free-sources" });
-    const sources = await Promise.allSettled([
-      internetArchive(q), wikimedia(q), nasa(q), peertube(q),
-    ]);
-    const names = ["Internet Archive", "Wikimedia Commons", "NASA", "PeerTube"];
+    if (q.length < 2 || unsafe(q)) return json({ items: [], source: "free-sources", sourceStatus: [] });
+
+    // Ordered fallback: use the first source that has useful results, then
+    // continue down the list only until we have enough options.
+    const providers = [
+      { name: "NASA", search: nasa },
+      { name: "Wikimedia Commons", search: wikimedia },
+      { name: "Internet Archive", search: internetArchive },
+      { name: "PeerTube", search: peertube },
+    ];
     const items: Video[] = [];
-    const availableSources: string[] = [];
-    sources.forEach((result, index) => {
-      if (result.status === "fulfilled") {
-        availableSources.push(names[index]);
-        items.push(...result.value);
+    const sourceStatus: Array<{ source: string; status: string; count: number }> = [];
+    for (const provider of providers) {
+      try {
+        const found = await provider.search(q);
+        items.push(...found);
+        sourceStatus.push({
+          source: provider.name,
+          status: found.length > 0 ? "available" : "no_results",
+          count: found.length,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        const limited = message.includes("429");
+        sourceStatus.push({
+          source: provider.name,
+          status: limited ? "rate_limited" : "unavailable",
+          count: 0,
+        });
       }
-    });
+      if (items.length >= 12) break;
+    }
     const unique = new Map<string, Video>();
     for (const item of items) {
       if (!unique.has(item.videoUrl)) unique.set(item.videoUrl, item);
@@ -164,8 +183,13 @@ Deno.serve(async (request) => {
     const output = [...unique.values()].slice(0, 20).map((item) => ({
       ...item, reviewedByShaghaf: false,
     }));
-    return json({ items: output, source: "free-sources", availableSources, reviewedByShaghaf: false });
+    return json({
+      items: output,
+      source: "free-sources",
+      sourceStatus,
+      reviewedByShaghaf: false,
+    });
   } catch {
-    return json({ error: "Free media discovery failed", items: [] }, 200);
+    return json({ error: "Free media discovery failed", items: [], sourceStatus: [] }, 200);
   }
 });
