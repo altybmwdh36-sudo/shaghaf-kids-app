@@ -448,8 +448,9 @@ Deno.serve(async (req) => {
       allow_comments: false,
       created_by: actorUserId,
     };
+    const { created_by: _createdBy, ...retryPayload } = videoPayload;
     const { error } = retryPending
-      ? await db.from("videos").update(videoPayload).eq("id", exists.id).eq("status", "pending")
+      ? await db.from("videos").update(retryPayload).eq("id", exists.id).eq("status", "pending")
       : await db.from("videos").insert(videoPayload);
     if (error) {
       discoveryStats.candidates.databaseErrors++;
