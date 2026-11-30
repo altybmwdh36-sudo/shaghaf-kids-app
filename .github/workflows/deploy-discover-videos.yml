@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/discover-videos/**"
+      - "supabase/migrations/202611300004_disable_app_admin_role.sql"
       - ".github/workflows/deploy-discover-videos.yml"
 
 permissions:
@@ -38,6 +39,25 @@ jobs:
         uses: supabase/setup-cli@v1
         with:
           version: 2.58.5
+
+      - name: Disable in-app administrator permissions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload="$(jq -n --arg query "$(cat supabase/migrations/202611300004_disable_app_admin_role.sql)" '{query: $query}')"
+          response_file="$(mktemp)"
+          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
+            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary "$payload")"
+          if [ "$status" != "201" ]; then
+            cat "$response_file"
+            echo "::error::Could not disable in-app administrator permissions (HTTP $status). Check database:write permission."
+            exit 1
+          fi
+          echo "Disabled in-app administrator permissions."
 
       - name: Deploy machine-only automatic discovery
         env:
