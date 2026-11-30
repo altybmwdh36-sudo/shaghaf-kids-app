@@ -121,7 +121,7 @@ async function nasa(q: string): Promise<Video[]> {
 async function peertube(q: string): Promise<Video[]> {
   // Search one established public PeerTube instance; do not crawl unknown instances.
   const url = new URL("https://diode.zone/api/v1/search/videos");
-  url.search = new URLSearchParams({ search: q, nsfw: "false", count: "8", sort: "-match" }).toString();
+  url.search = new URLSearchParams({ search: q, nsfw: "false", nsfwFlagsExcluded: "1", include: "8", count: "8", sort: "-match" }).toString();
   const data = await requestJson(url.toString());
   const videos = Array.isArray(data?.data) ? data.data : [];
   return videos.flatMap((item: any) => {
@@ -129,7 +129,7 @@ async function peertube(q: string): Promise<Video[]> {
     const description = clean(item?.description, 600);
     const videoUrl = clean(item?.files?.find((f: any) => f?.fileUrl)?.fileUrl ?? item?.url, 1000);
     const thumbnail = clean(item?.thumbnailPath, 1000);
-    if (!title || unsafe(title + " " + description) || !videoUrl.startsWith("https://")) return [];
+    if (!title || item?.nsfw === true || Number(item?.nsfwFlags ?? 0) !== 0 || unsafe(title + " " + description) || !videoUrl.startsWith("https://")) return [];
     return [{
       title, description, category: "فيديوهات مجتمعية",
       thumbnail: thumbnail.startsWith("https://") ? thumbnail : "",
