@@ -197,9 +197,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   Future<void> _showCachedFeedIfAvailable() async {
     final cached = await _readPublishedFeedCache();
     if (!mounted || cached.isEmpty || remoteVideos.isNotEmpty) return;
-    final term = query.trim().toLowerCase();
-    final visible = cached.where((v) => term.isEmpty ||
-        '${v.title} ${v.description} ${v.category}'.toLowerCase().contains(term)).toList();
+    // Cached feed items were already returned by a provider; do not apply a
+    // second exact-text match that can hide translated/related search results.
+    final visible = cached;
     if (visible.isEmpty || !mounted || remoteVideos.isNotEmpty) return;
     setState(() {
       remoteVideos = visible;
@@ -601,10 +601,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       }).where((video) =>
           video.title.isNotEmpty &&
           video.videoUrl.startsWith('https://') &&
-          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
-          (query.trim().isEmpty ||
-              '${video.title} ${video.description} ${video.category}'
-                  .toLowerCase().contains(query.trim().toLowerCase()))).toList();
+          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       libraryItems.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
 
       // Cache only rows returned by the published-only query/RPC.
@@ -676,8 +673,11 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final source = showSavedOnly ? savedVideos : allVideos;
     return source.where((video) {
       if (showSavedOnly && !savedVideoUrls.contains(video.videoUrl)) return false;
+      // Search engines may translate Arabic queries into English keywords.
+      // Their returned results are authoritative; only filter saved items locally.
+      if (!showSavedOnly || q.isEmpty) return true;
       final text = '${video.title} ${video.description} ${video.category} ${video.sourceName}'.toLowerCase();
-      return q.isEmpty || text.contains(q);
+      return text.contains(q);
     }).toList();
   }
 
