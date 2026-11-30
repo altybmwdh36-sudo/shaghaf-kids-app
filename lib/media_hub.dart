@@ -376,8 +376,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             video.videoUrl.startsWith('https://') &&
             !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
             (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
-                RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl) ||
-                video.sourceName.toLowerCase().contains('peertube'))).toList();
+                RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl))).toList();
       }
     } catch (_) {
       // Free providers can fail independently; continue to cache/optional fallback.
@@ -456,9 +455,21 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     try {
       if (!shaghafBackendReady && shaghafBackendConfigured) await initializeShaghafBackend();
       if (!shaghafBackendReady) throw StateError('Shaghaf backend is not ready');
-      final rows = await Supabase.instance.client.rpc('search_published_videos', params: {
-        'p_query': term, 'p_category': null, 'p_limit': _pageSize, 'p_offset': 0,
-      }) as List<dynamic>;
+      List<dynamic> rows;
+      try {
+        rows = await Supabase.instance.client.rpc('search_published_videos', params: {
+          'p_query': term, 'p_category': null, 'p_limit': _pageSize, 'p_offset': 0,
+        }) as List<dynamic>;
+      } catch (_) {
+        // Keep published-video search working if the optional RPC is not deployed.
+        // The fallback still reads only rows explicitly approved by Shaghaf.
+        rows = await Supabase.instance.client
+            .from('videos')
+            .select('title,description,category,language,video_url,created_at')
+            .eq('status', 'published')
+            .order('created_at', ascending: false)
+            .limit(_pageSize);
+      }
       final found = rows.map<ShaghafVideo>((row) {
         final data = Map<String, dynamic>.from(row as Map);
         final url = (data['video_url'] ?? '').toString().trim();
@@ -472,6 +483,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString(),
         );
       }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://') &&
+          (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
+              RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl)) &&
           !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
       _publishedOffset = rows.length;
@@ -667,6 +680,14 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
 
   Future<void> openVideo(int index, List<ShaghafVideo> videos) async {
     if (index < 0 || index >= videos.length) return;
+    final selected = videos[index];
+    if (selected.sourceName.contains('مقترح خارجي غير معتمد')) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('هذا مقترح خارجي لم تراجعه شغف بعد؛ لن يُشغّل قبل اعتماده من الإدارة.'),
+        duration: Duration(seconds: 3),
+      ));
+      return;
+    }
     // Opening a video must not remove it from the feed or change pagination.
     final playerItems = List<ShaghafVideo>.unmodifiable(videos);
     await showModalBottomSheet<void>(
