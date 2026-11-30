@@ -167,3 +167,54 @@ async function libraryOfCongress(q: string): Promise<Video[]> {
   }));
   return results.filter((v): v is Video => v !== null);
 }
+
+// Public discovery endpoint. Results are suggestions only; the app labels them
+// as unreviewed and they must not be treated as Shaghaf-published content.
+Deno.serve(async (request: Request): Promise<Response> => {
+  if (request.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+  if (request.method !== "POST") {
+    return json({ error: "Method not allowed", items: [] }, 405);
+  }
+
+  try {
+    const body = await request.json().catch(() => ({}));
+    const rawQuery = typeof body?.q === "string" ? body.q : "";
+    const q = clean(rawQuery, 160);
+    if (q.length < 2) {
+      return json({ error: "Search query must contain at least 2 characters", items: [] }, 400);
+    }
+    if (unsafe(q)) {
+      return json({ error: "This search is not allowed", items: [] }, 400);
+    }
+
+    const providers = await Promise.allSettled([
+      internetArchive(q),
+      wikimedia(q),
+      nasa(q),
+      libraryOfCongress(q),
+    ]);
+    const items: Video[] = [];
+    const seen = new Set<string>();
+    for (const provider of providers) {
+      if (provider.status !== "fulfilled") continue;
+      for (const item of provider.value) {
+        const url = item.videoUrl.trim();
+        if (!url.startsWith("https://") || !/\.(mp4|m4v|webm|ogv)(?:$|\?)/i.test(url)) continue;
+        if (unsafe(item.title + " " + item.description)) continue;
+        if (seen.has(url)) continue;
+        seen.add(url);
+        items.push(item);
+      }
+    }
+
+    return json({
+      items: items.slice(0, 20),
+      sourcesChecked: ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress"],
+      reviewed: false,
+    });
+  } catch {
+    return json({ error: "Free media search failed", items: [] }, 200);
+  }
+});
