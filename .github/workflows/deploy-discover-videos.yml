@@ -78,7 +78,7 @@ jobs:
           fi
 
           # Process all categories in small batches to stay within Edge Function time limits.
-          for offset in $(seq 0 8 64); do
+          for offset in $(seq 0 8 80); do
             payload="$(jq -n --argjson offset "$offset" '{batch_offset: $offset, batch_size: 8, max_per_section: 1}')"
             echo "Discovering built-in categories starting at offset $offset"
             curl --fail-with-body --silent --show-error --max-time 145 \
