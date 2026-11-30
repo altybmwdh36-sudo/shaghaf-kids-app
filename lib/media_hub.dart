@@ -587,7 +587,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       _publishedOffset = offset + rows.length;
 
       // Cache only rows returned by the published-only query/RPC.
-      await _savePublishedFeedCache(libraryItems);
+      if (libraryItems.isNotEmpty) await _savePublishedFeedCache(libraryItems);
 
       // On the first page, always combine Shaghaf publications with the
       // free external providers. Keep Shaghaf items first and deduplicate URLs.
@@ -848,7 +848,7 @@ class _ShaghafVideoPlayerState extends State<_ShaghafVideoPlayer> {
 }
 
 class _ShaghafVideoPage extends StatefulWidget {
-  const _ShaghafVideoPage({required this.video});
+  const _ShaghafVideoPage({super.key, required this.video});
   final ShaghafVideo video;
   @override
   State<_ShaghafVideoPage> createState() => _ShaghafVideoPageState();
