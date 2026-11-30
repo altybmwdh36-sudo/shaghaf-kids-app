@@ -222,7 +222,7 @@ jobs:
             exit 0
           fi
           # Process the 69 approved categories two at a time to avoid Edge Function timeouts.
-          for offset in $(seq 0 2 68); do
+          for offset in 0; do
             payload="$(jq -n --argjson offset "$offset" '{batch_offset: $offset, batch_size: 2, max_per_section: 1}')"
             echo "Discovering approved category batch starting at $offset"
             curl --fail-with-body --silent --show-error --max-time 145 \
