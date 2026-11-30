@@ -358,30 +358,74 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     }
   }
 
-  // Ordered failover: try the quota-limited YouTube source first, then free public sources.
+  // Free public providers are the primary discovery path; YouTube is optional fallback only.
   // External results remain clearly labeled as unreviewed suggestions.
   Future<List<ShaghafVideo>> _fetchExternalSuggestions(String searchTerm) async {
     final term = searchTerm.trim().isEmpty
         ? 'علوم وفضاء وتعليم للأطفال'
         : searchTerm.trim();
+    if (term.length < 2 || isShaghafBlockedSearch(term) || !shaghafBackendReady) {
+      return <ShaghafVideo>[];
+    }
+
     final prefs = await SharedPreferences.getInstance();
     final cacheId = base64Url.encode(utf8.encode(term.toLowerCase())).replaceAll('=', '');
     final cacheKey = 'shaghaf_external_suggestions_$cacheId';
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final youtubeRetryAt = prefs.getInt('shaghaf_youtube_quota_retry_at') ?? 0;
-    // Retry YouTube automatically as soon as its server-reported quota reset time passes.
     var results = <ShaghafVideo>[];
-    if (now >= youtubeRetryAt) {
-      results = await _fetchYouTubeFallback(term);
-      if (results.isNotEmpty) return results;
+
+    // 1) Use the newly deployed free-media-search engine first. This avoids
+    // spending YouTube quota or waiting for a quota-limited provider.
+    try {
+      final response = await Supabase.instance.client.functions.invoke(
+        'free-media-search',
+        body: <String, dynamic>{'q': term},
+      );
+      final payload = response.data;
+      if (payload is Map && payload['items'] is List) {
+        results = (payload['items'] as List).map<ShaghafVideo>((item) {
+          final data = Map<String, dynamic>.from(item as Map);
+          final source = (data['source'] ?? 'مصدر مجاني').toString();
+          return ShaghafVideo(
+            title: (data['title'] ?? '').toString().trim(),
+            description: (data['description'] ?? '').toString().trim(),
+            category: (data['category'] ?? 'محتوى مفتوح').toString(),
+            thumbnail: (data['thumbnail'] ?? '').toString(),
+            videoUrl: (data['videoUrl'] ?? '').toString().trim(),
+            sourceName: '$source • مقترح خارجي غير معتمد من شغف',
+          );
+        }).where((video) => video.title.isNotEmpty &&
+            video.videoUrl.startsWith('https://') &&
+            !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
+            (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
+                RegExp(r'\\.(mp4|m4v|webm|ogv)(?:$|\\?)', caseSensitive: false).hasMatch(video.videoUrl))).toList();
+      }
+    } catch (_) {
+      // Free providers can fail independently; continue to cache/optional fallback.
     }
-    // Reuse alternative-source results while YouTube is cooling down.
+
+    if (results.isNotEmpty) {
+      try {
+        await prefs.setString(cacheKey, jsonEncode({
+          'savedAt': DateTime.now().millisecondsSinceEpoch,
+          'items': results.map((v) => {
+            'title': v.title, 'description': v.description, 'category': v.category,
+            'thumbnail': v.thumbnail, 'videoUrl': v.videoUrl, 'sourceName': v.sourceName,
+          }).toList(),
+        }));
+      } catch (_) {
+        // Cache storage is optional.
+      }
+      return results;
+    }
+
+    // 2) Reuse recent free-source results if the providers are temporarily down.
     try {
       final cached = prefs.getString(cacheKey);
       if (cached != null) {
         final decoded = jsonDecode(cached) as Map<String, dynamic>;
         final savedAt = (decoded['savedAt'] as num?)?.toInt() ?? 0;
-        if (DateTime.now().millisecondsSinceEpoch - savedAt < const Duration(hours: 12).inMilliseconds) {
+        if (DateTime.now().millisecondsSinceEpoch - savedAt <
+            const Duration(hours: 12).inMilliseconds) {
           final values = decoded['items'] as List<dynamic>? ?? <dynamic>[];
           final restored = values.map<ShaghafVideo>((item) {
             final data = Map<String, dynamic>.from(item as Map);
@@ -393,57 +437,22 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               videoUrl: (data['videoUrl'] ?? '').toString(),
               sourceName: (data['sourceName'] ?? '').toString(),
             );
-          }).where((v) => v.title.isNotEmpty && v.videoUrl.startsWith('https://')).toList();
+          }).where((v) => v.title.isNotEmpty && v.videoUrl.startsWith('https://') &&
+              !isShaghafBlockedSearch('${v.title} ${v.description} ${v.category}')).toList();
           if (restored.isNotEmpty) return restored;
         }
       }
     } catch (_) {
-      // Ignore malformed or expired local cache.
+      // Ignore malformed or expired cache.
     }
 
-    if (results.isEmpty && shaghafBackendReady) {
-      try {
-        final response = await Supabase.instance.client.functions.invoke(
-          'free-media-search',
-          body: <String, dynamic>{'q': term},
-        );
-        final payload = response.data;
-        if (payload is Map && payload['items'] is List) {
-          results = (payload['items'] as List).map<ShaghafVideo>((item) {
-            final data = Map<String, dynamic>.from(item as Map);
-            final source = (data['source'] ?? 'مصدر مجاني').toString();
-            return ShaghafVideo(
-              title: (data['title'] ?? '').toString().trim(),
-              description: (data['description'] ?? '').toString().trim(),
-              category: (data['category'] ?? 'محتوى مفتوح').toString(),
-              thumbnail: (data['thumbnail'] ?? '').toString(),
-              videoUrl: (data['videoUrl'] ?? '').toString().trim(),
-              sourceName: '$source • مقترح خارجي غير معتمد من شغف',
-            );
-          }).where((video) => video.title.isNotEmpty &&
-              video.videoUrl.startsWith('https://') &&
-              !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
-              (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
-                  RegExp(r'\.(mp4|m4v|webm|ogv)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl))).toList();
-        }
-      } catch (_) {
-        // Each external source is optional; failure must never stop the app.
-      }
+    // 3) YouTube is a last-resort optional source, never a dependency.
+    final youtubeRetryAt = prefs.getInt('shaghaf_youtube_quota_retry_at') ?? 0;
+    if (DateTime.now().millisecondsSinceEpoch >= youtubeRetryAt) {
+      final youtubeResults = await _fetchYouTubeFallback(term);
+      if (youtubeResults.isNotEmpty) return youtubeResults;
     }
-    if (results.isNotEmpty) {
-      try {
-        await prefs.setString(cacheKey, jsonEncode({
-          'savedAt': DateTime.now().millisecondsSinceEpoch,
-          'items': results.map((v) => {
-            'title': v.title, 'description': v.description, 'category': v.category,
-            'thumbnail': v.thumbnail, 'videoUrl': v.videoUrl, 'sourceName': v.sourceName,
-          }).toList(),
-        }));
-      } catch (_) {
-        // A cache write failure must not affect browsing.
-      }
-    }
-    return results;
+    return <ShaghafVideo>[];
   }
 
   // Members search only videos that have passed Shaghaf's admin review.
