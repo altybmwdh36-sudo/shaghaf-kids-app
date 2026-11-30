@@ -375,7 +375,7 @@ Deno.serve(async (req) => {
       decision: "review",
       reason: metadataFlagged ? "metadata_flagged" : "media_not_inspected",
       details: metadataFlagged
-        ? "تم حجز الفيديو لأن العنوان أو الوصف يحتوي على مؤشر يحتاج مراجعة المدير."
+        ? "تم حجز الفيديو آلياً لأن العنوان أو الوصف يحتوي على مؤشر سلامة."
         : "لم يكتمل فحص الفيديو الفعلي أو لم تتوفر شروط النشر التلقائي.",
     };
     let moderationCheckedAt: string | null = null;
@@ -479,7 +479,7 @@ Deno.serve(async (req) => {
             const description = clean(item?.snippet?.description, 1200);
             if (!safeIds.has(id) || !title) continue;
             // YouTube page URLs cannot be inspected as direct media by Gemini here;
-            // they remain pending for administrator review.
+            // they remain quarantined because the actual video media is not inspected.
             discoveryStats.youtube.eligible++;
             await saveCandidate({
               title, description, category: section.category,
@@ -634,7 +634,7 @@ Deno.serve(async (req) => {
     skipped_count: skipped.length, skipped: skipped.slice(0, 40),
     discovery_stats: discoveryStats,
     enabled_categories: allCategories.length,
-    moderation: "Candidates in built-in categories auto-publish only when explicit reuse rights are verified and Gemini inspects the direct media with suitability score >= 68/100, confidence >= 0.80 and no safety concerns. YouTube pages and uncertain, unsupported, unlicensed, failed or flagged candidates remain unpublished pending a supported full-media inspection.",
+    moderation: "Candidates in built-in categories auto-publish only when explicit reuse rights are verified and Gemini inspects the direct media with suitability score >= 68/100, confidence >= 0.80 and no safety concerns. Uncertain, unsupported, unlicensed, failed or flagged candidates are automatically quarantined and never published until an automated supported full-media inspection passes.",
     trigger: "scheduled",
     notice: "Automated screening reduces risk but is not a safety guarantee. Uncertain content is not published automatically."
 
