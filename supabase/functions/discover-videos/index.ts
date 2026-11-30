@@ -385,9 +385,12 @@ Deno.serve(async (req) => {
     if (!candidate.title || !candidate.url) return;
     if (seen.has(candidate.url)) { discoveryStats.candidates.duplicates++; return; }
     seen.add(candidate.url);
-    const { data: exists } = await db.from("videos").select("id")
+    const { data: exists } = await db.from("videos").select("id,status")
       .eq("video_url", candidate.url).maybeSingle();
-    if (exists) { discoveryStats.candidates.duplicates++; return; }
+    // Existing pending candidates must be re-screened on later discovery runs.
+    // Otherwise a temporary Gemini/source failure would permanently strand them.
+    const retryPending = !!exists && exists.status === "pending";
+    if (exists && !retryPending) { discoveryStats.candidates.duplicates++; return; }
 
     const metadataFlagged = metadataLooksUnsafe(candidate.title + " " + candidate.description);
     if (metadataFlagged) discoveryStats.candidates.metadataBlocked++;
@@ -432,7 +435,7 @@ Deno.serve(async (req) => {
         details: "حقوق إعادة الاستخدام لم يتم تأكيدها آلياً." };
     }
 
-    const { error } = await db.from("videos").insert({
+    const videoPayload = {
       title: candidate.title.slice(0, 180),
       description: [candidate.description, `المصدر: ${candidate.source}`].filter(Boolean).join("\n\n").slice(0, 4000),
       category: candidate.category,
@@ -444,7 +447,10 @@ Deno.serve(async (req) => {
       moderation_checked_at: moderationCheckedAt,
       allow_comments: false,
       created_by: actorUserId,
-    });
+    };
+    const { error } = retryPending
+      ? await db.from("videos").update(videoPayload).eq("id", exists.id).eq("status", "pending")
+      : await db.from("videos").insert(videoPayload);
     if (error) {
       discoveryStats.candidates.databaseErrors++;
       skipped.push({ title: candidate.title, reason: `قاعدة البيانات: ${error.message.slice(0, 260)} (code: ${error.code ?? "unknown"})` });
