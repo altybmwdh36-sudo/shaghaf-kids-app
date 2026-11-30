@@ -60,7 +60,10 @@ Deno.serve(async (req) => {
   if (authError || !auth.user) return json({ error: "Invalid administrator session." }, 401);
   const { data: profile } = await userClient.from("profiles").select("role")
     .eq("id", auth.user.id).maybeSingle();
-  if (profile?.role !== "admin") return json({ error: "Admin access required." }, 403);
+  const { data: adminAllowed, error: adminGateError } = await userClient.rpc("is_shaghaf_admin");
+  if (adminGateError || profile?.role !== "admin" || adminAllowed !== true) {
+    return json({ error: "Administrator access is temporarily suspended." }, 403);
+  }
 
   const apiKey = Deno.env.get("YOUTUBE_API_KEY");
   if (!apiKey) return json({ error: "YouTube API key is not configured on the server." }, 503);
