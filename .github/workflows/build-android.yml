@@ -16,6 +16,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Set up Deno for Supabase Edge Function validation
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check free media Edge Function
+        run: deno check supabase/functions/free-media-search/index.ts
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

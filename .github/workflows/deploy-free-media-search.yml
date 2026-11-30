@@ -1,0 +1,66 @@
+name: Deploy Shaghaf free media sources
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/free-media-search/**"
+      - ".github/workflows/deploy-free-media-search.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require Supabase access token
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::Add SUPABASE_ACCESS_TOKEN in GitHub Actions secrets."
+            exit 1
+          fi
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.58.5
+      - name: Deploy free media search
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy free-media-search --project-ref xdkrvwjkaazaybppxtzc --yes
+      - name: Smoke test free media endpoint
+        env:
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::SUPABASE_ANON_KEY is missing from GitHub Actions secrets."
+            exit 1
+          fi
+          status=$(curl --silent --show-error --output response.json --write-out "%{http_code}" \
+            --max-time 60 \
+            --request POST "https://xdkrvwjkaazaybppxtzc.supabase.co/functions/v1/free-media-search" \
+            --header "Content-Type: application/json" \
+            --header "apikey: $SUPABASE_ANON_KEY" \
+            --header "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            --data '{"q":"science space education"}')
+          echo "HTTP status: $status"
+          if [ "$status" != "200" ]; then
+            echo "::error::Free media endpoint returned HTTP $status."
+            cat response.json
+            exit 1
+          fi
+          jq -e '.items | type == "array"' response.json >/dev/null
+          jq -e '.sourcesChecked | length == 4' response.json >/dev/null
+          jq -e '.sourceDiagnostics | length == 4 and all(.[]; .status == "ok")' response.json >/dev/null || {
+            echo "::error::One or more free media providers failed."
+            jq '.sourceDiagnostics' response.json
+            exit 1
+          }
+          echo "Endpoint response schema passed. Returned items: $(jq '.items | length' response.json)"
+          echo "Per-source results:"
+          jq -r '.sourceDiagnostics[] | "  - \(.source): \(.status), \(.results) result(s)"' response.json
