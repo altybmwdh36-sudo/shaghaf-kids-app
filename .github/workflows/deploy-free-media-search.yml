@@ -80,7 +80,7 @@ jobs:
             --header "Content-Type: application/json" \
             --header "apikey: $SUPABASE_ANON_KEY" \
             --header "Authorization: Bearer $SUPABASE_ANON_KEY" \
-            --data '{"q":"science space education"}')
+            --data '{"q":"science space education","diagnostic":true}')
           echo "HTTP status: $status"
           if [ "$status" != "200" ]; then
             echo "::error::Free media endpoint returned HTTP $status."
@@ -90,6 +90,7 @@ jobs:
           jq -e '.items | type == "array"' response.json >/dev/null
           jq -e '.sourcesChecked | length == 7' response.json >/dev/null
           jq -e '.sourceDiagnostics | length == 7' response.json >/dev/null
+          jq -e '.diagnosticMode == true and .moderationApplied == false' response.json >/dev/null
           item_count=$(jq '.items | length' response.json)
           successful_sources=$(jq '[.sourceDiagnostics[] | select(.status == "ok" and .results > 0)] | length' response.json)
           if [ "$item_count" -lt 1 ] || [ "$successful_sources" -lt 1 ]; then
