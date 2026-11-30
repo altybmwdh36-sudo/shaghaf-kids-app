@@ -55,30 +55,52 @@ const safeVideoText = (title: string, description: string) => title.length > 0 &
 
 async function peerTube(q: string): Promise<Video[]> {
   const instances = ["https://framatube.org", "https://tilvids.com", "https://peertube.tv"];
+  const terms = [...new Set([q, q.split(/\s+/)[0] ?? "education"].filter((v) => v.length >= 2))];
   const searches = await Promise.allSettled(instances.map(async (host) => {
-    const url = new URL(host + "/api/v1/search/videos");
-    url.search = new URLSearchParams({ search: q, start: "0", count: "8", sort: "-publishedAt" }).toString();
-    const data = await requestJson(url.toString(), 10000);
-    const rows = Array.isArray(data?.data) ? data.data : [];
-    return rows.slice(0, 6).flatMap((row: any) => {
-      const title = clean(row?.name, 180);
-      const description = clean(row?.description, 500);
-      if (!safeVideoText(title, description) || row?.nsfw === true) return [];
-      const files = Array.isArray(row?.files) ? row.files : [];
-      const file = files.find((f: any) =>
-        String(f?.mimeType ?? "").toLowerCase().includes("video/mp4") &&
-        asVideo(f?.fileUrl) && /\/api\/v1\/videos\//.test(String(f.fileUrl)));
-      const playlist = Array.isArray(row?.streamingPlaylists) ? row.streamingPlaylists.find((p: any) =>
-        asVideo(p?.playlistUrl) && /\.m3u8(?:$|\?)/i.test(String(p.playlistUrl))) : null;
-      const videoUrl = file?.fileUrl ?? playlist?.playlistUrl;
-      if (!asVideo(videoUrl)) return [];
-      const thumbnail = clean(row?.thumbnailPath, 1000);
-      return [{
-        title, description, category: "فيديوهات تعليمية وثقافية",
-        thumbnail: thumbnail.startsWith("https://") ? thumbnail : "",
-        videoUrl, source: "PeerTube",
-      } as Video];
-    });
+    for (const term of terms) {
+      const url = new URL(host + "/api/v1/search/videos");
+      url.search = new URLSearchParams({ search: term, start: "0", count: "8", sort: "-publishedAt" }).toString();
+      const data = await requestJson(url.toString(), 10000);
+      const rows = Array.isArray(data?.data) ? data.data : [];
+      if (!rows.length) continue;
+      const resolved = await Promise.all(rows.slice(0, 5).map(async (row: any) => {
+        const title = clean(row?.name, 180);
+        const description = clean(row?.description, 500);
+        if (!safeVideoText(title, description) || row?.nsfw === true || row?.isLive === true) return null;
+        let details = row;
+        if ((!Array.isArray(details?.files) || !details.files.length) &&
+            (!Array.isArray(details?.streamingPlaylists) || !details.streamingPlaylists.length)) {
+          const id = clean(row?.uuid ?? row?.id, 100);
+          if (id) {
+            try { details = await requestJson(host + "/api/v1/videos/" + encodeURIComponent(id), 10000); }
+            catch { details = row; }
+          }
+        }
+        const playlists = Array.isArray(details?.streamingPlaylists) ? details.streamingPlaylists : [];
+        const playlist = playlists.find((p: any) =>
+          asVideo(p?.playlistUrl) && /\.m3u8(?:$|\?)/i.test(String(p.playlistUrl)));
+        const files = [
+          ...(Array.isArray(details?.files) ? details.files : []),
+          ...playlists.flatMap((p: any) => Array.isArray(p?.files) ? p.files : []),
+        ];
+        const file = files.filter((f: any) => asVideo(f?.fileUrl) &&
+          (String(f?.mimeType ?? "").toLowerCase().includes("video/mp4") ||
+           /\.mp4(?:$|\?)/i.test(String(f.fileUrl))))
+          .sort((a: any, b: any) => (a?.resolution?.id ?? 9999) - (b?.resolution?.id ?? 9999))[0];
+        const videoUrl = file?.fileUrl ?? playlist?.playlistUrl;
+        if (!asVideo(videoUrl)) return null;
+        const rawThumbnail = clean(row?.thumbnailPath ?? details?.thumbnailPath, 1000);
+        const thumbnail = rawThumbnail.startsWith("https://") ? rawThumbnail :
+          rawThumbnail.startsWith("/") ? host + rawThumbnail : "";
+        return {
+          title, description, category: "فيديوهات تعليمية وثقافية",
+          thumbnail, videoUrl, source: "PeerTube",
+        } as Video;
+      }));
+      const valid = resolved.filter((v): v is Video => v !== null);
+      if (valid.length) return valid;
+    }
+    return [];
   }));
   return searches.flatMap((r) => r.status === "fulfilled" ? r.value : []);
 }
@@ -374,9 +396,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
       if (provider.status !== "fulfilled") continue;
       for (const item of provider.value) {
         const url = item.videoUrl.trim();
-        const peerTubeDirect = item.source === "PeerTube" && /^https:\/\/[a-z0-9.-]+\/api\/v1\/videos\//i.test(url);
-        const peerTubeHls = item.source === "PeerTube" && /\.m3u8(?:$|\?)/i.test(url);
-        if (!url.startsWith("https://") || (!peerTubeDirect && !peerTubeHls &&
+        const peerTubeStream = item.source === "PeerTube";
+        if (!url.startsWith("https://") || (!peerTubeStream &&
             !/\.(mp4|m4v|webm|ogv)(?:$|\?)/i.test(url))) continue;
         if (unsafe(item.title + " " + item.description)) continue;
         if (seen.has(url)) continue;
