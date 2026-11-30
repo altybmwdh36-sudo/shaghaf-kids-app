@@ -56,11 +56,14 @@ jobs:
           fi
           jq -e '.items | type == "array"' response.json >/dev/null
           jq -e '.sourcesChecked | length == 4' response.json >/dev/null
-          jq -e '.sourceDiagnostics | length == 4 and all(.[]; .status == "ok")' response.json >/dev/null || {
-            echo "::error::One or more free media providers failed."
+          jq -e '.sourceDiagnostics | length == 4' response.json >/dev/null
+          item_count=$(jq '.items | length' response.json)
+          successful_sources=$(jq '[.sourceDiagnostics[] | select(.status == "ok" and .results > 0)] | length' response.json)
+          if [ "$item_count" -lt 1 ] || [ "$successful_sources" -lt 1 ]; then
+            echo "::error::No playable media results were returned by any free provider."
             jq '.sourceDiagnostics' response.json
             exit 1
-          }
-          echo "Endpoint response schema passed. Returned items: $(jq '.items | length' response.json)"
-          echo "Per-source results:"
-          jq -r '.sourceDiagnostics[] | "  - \(.source): \(.status), \(.results) result(s)"' response.json
+          fi
+          echo "Endpoint smoke test passed. Returned items: $item_count"
+          echo "Per-source results (a single provider outage does not block fallback sources):"
+          jq -r '.sourceDiagnostics[] | "  - \(.source): \(.status), \(.results) result(s)\(if .error then ", error: " + .error else "" end)"' response.json
