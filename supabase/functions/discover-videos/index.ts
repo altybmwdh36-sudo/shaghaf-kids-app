@@ -301,7 +301,10 @@ Deno.serve(async (req) => {
     if (authError || !auth.user) return json({ error: "Invalid session." }, 401);
     const { data: profile } = await userClient.from("profiles").select("role")
       .eq("id", auth.user.id).maybeSingle();
-    if (profile?.role !== "admin") return json({ error: "Admin access required." }, 403);
+    const { data: adminAllowed, error: adminGateError } = await userClient.rpc("is_shaghaf_admin");
+    if (adminGateError || profile?.role !== "admin" || adminAllowed !== true) {
+      return json({ error: "Administrator access is temporarily suspended." }, 403);
+    }
     actorUserId = auth.user.id;
   }
 
