@@ -176,7 +176,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           videoUrl: (v['videoUrl'] ?? '').toString(),
           sourceName: (v['sourceName'] ?? 'نسخة محفوظة على الجهاز').toString(),
         );
-      }).where((v) => v.title.isNotEmpty && v.videoUrl.startsWith('https://') &&
+      }).where((v) => v.title.isNotEmpty && _isSupportedPlaybackUrl(v.videoUrl) &&
           !isShaghafBlockedSearch('${v.title} ${v.description} ${v.category}')).toList();
     } catch (_) {
       return <ShaghafVideo>[];
@@ -1430,7 +1430,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           videoUrl: (v['videoUrl'] ?? '').toString(),
           sourceName: (v['sourceName'] ?? 'نسخة محفوظة على الجهاز').toString(),
         );
-      }).where((v) => v.title.isNotEmpty && v.videoUrl.startsWith('https://') &&
+      }).where((v) => v.title.isNotEmpty && _isSupportedPlaybackUrl(v.videoUrl) &&
           !isShaghafBlockedSearch('${v.title} ${v.description} ${v.category}')).toList();
     } catch (_) {
       return <ShaghafVideo>[];
