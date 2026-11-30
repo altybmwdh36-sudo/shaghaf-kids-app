@@ -12,6 +12,8 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/discover-videos/**"
+      - "supabase/functions/free-media-search/**"
+      - "supabase/migrations/202611300006_free_media_search_cache.sql"
       - "supabase/migrations/202611300004_disable_app_admin_role.sql"
       - "supabase/migrations/202611300005_remove_admin_discovery_categories.sql"
       - ".github/workflows/deploy-discover-videos.yml"
@@ -45,17 +47,45 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: |
           set -euo pipefail
           args=()
           [ -z "$GROQ_API_KEY" ] || args+=("GROQ_API_KEY=$GROQ_API_KEY")
           [ -z "$OPENROUTER_API_KEY" ] || args+=("OPENROUTER_API_KEY=$OPENROUTER_API_KEY")
+          [ -z "$PEXELS_API_KEY" ] || args+=("PEXELS_API_KEY=$PEXELS_API_KEY")
+          [ -z "$PIXABAY_API_KEY" ] || args+=("PIXABAY_API_KEY=$PIXABAY_API_KEY")
           if [ "${#args[@]}" -gt 0 ]; then
             supabase secrets set "${args[@]}" --project-ref xdkrvwjkaazaybppxtzc
             echo "Optional free AI fallback keys synchronized."
           else
             echo "No optional AI fallback keys configured; existing providers remain unchanged."
           fi
+
+      - name: Create private free-media cache table
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload="$(jq -n --arg query "$(cat supabase/migrations/202611300006_free_media_search_cache.sql)" '{query: $query}')"
+          response_file="$(mktemp)"
+          status="$(curl -sS -o "$response_file" -w "%{http_code}" \\
+            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \\
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \\
+            -H "Content-Type: application/json" \\
+            --data-binary "$payload")"
+          if [ "$status" != "201" ]; then
+            cat "$response_file"
+            echo "::error::Could not create the private free-media cache table (HTTP $status)."
+            exit 1
+          fi
+          echo "Private 24-hour free-media cache table is ready."
+
+      - name: Deploy free media search engine
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy free-media-search --project-ref xdkrvwjkaazaybppxtzc --no-verify-jwt --yes
 
       - name: Disable in-app administrator permissions
         env:
