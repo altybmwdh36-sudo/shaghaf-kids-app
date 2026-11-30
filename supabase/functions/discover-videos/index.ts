@@ -358,6 +358,13 @@ Deno.serve(async (req) => {
   }
   if (!sections.length) return json({ error: "لا توجد أقسام بحث معروفة." }, 400);
   const imported: Array<{ title: string; category: string; source: string; status: string }> = [];
+  const discoveryStats = {
+    youtube: { queries: 0, results: 0, eligible: 0, errors: 0 },
+    wikimedia: { queries: 0, results: 0, eligible: 0, errors: 0 },
+    archive: { queries: 0, results: 0, eligible: 0, errors: 0 },
+    nasa: { queries: 0, results: 0, eligible: 0, errors: 0 },
+    candidates: { examined: 0, duplicates: 0, metadataBlocked: 0, insertedPending: 0, insertedPublished: 0, databaseErrors: 0, moderationFailures: 0 },
+  };
   const skipped: Array<{ title: string; reason: string }> = [];
   const seen = new Set<string>();
   const maxPerSection = Math.max(1, Math.min(Number(body.max_per_section) || 8, 8));
@@ -374,13 +381,16 @@ Deno.serve(async (req) => {
     title: string; description: string; category: string; url: string;
     language?: string; source: string; licenseApproved?: boolean; platformSafe?: boolean;
   }) {
-    if (!candidate.title || !candidate.url || seen.has(candidate.url)) return;
+    discoveryStats.candidates.examined++;
+    if (!candidate.title || !candidate.url) return;
+    if (seen.has(candidate.url)) { discoveryStats.candidates.duplicates++; return; }
     seen.add(candidate.url);
     const { data: exists } = await db.from("videos").select("id")
       .eq("video_url", candidate.url).maybeSingle();
-    if (exists) return;
+    if (exists) { discoveryStats.candidates.duplicates++; return; }
 
     const metadataFlagged = metadataLooksUnsafe(candidate.title + " " + candidate.description);
+    if (metadataFlagged) discoveryStats.candidates.metadataBlocked++;
     let status = "pending";
     let moderationProvider = "metadata-only";
     let moderationResult: Record<string, unknown> = {
@@ -407,6 +417,7 @@ Deno.serve(async (req) => {
           status = "published";
         }
       } catch (e) {
+        discoveryStats.candidates.moderationFailures++;
         moderationResult = {
           decision: "review",
           reason: "moderation_unavailable",
@@ -434,19 +445,25 @@ Deno.serve(async (req) => {
       allow_comments: false,
       created_by: actorUserId,
     });
-    if (error) skipped.push({ title: candidate.title, reason: `قاعدة البيانات: ${error.message.slice(0, 260)} (code: ${error.code ?? "unknown"})` });
-    else imported.push({
+    if (error) {
+      discoveryStats.candidates.databaseErrors++;
+      skipped.push({ title: candidate.title, reason: `قاعدة البيانات: ${error.message.slice(0, 260)} (code: ${error.code ?? "unknown"})` });
+    } else {
+      if (status === "published") discoveryStats.candidates.insertedPublished++;
+      else discoveryStats.candidates.insertedPending++;
+      imported.push({
       title: candidate.title, category: candidate.category, source: candidate.source, status,
       moderation_decision: String(moderationResult.decision ?? "review"),
       moderation_reason: clean(moderationResult.reason ?? moderationResult.details ?? moderationResult.explanation, 220),
-    });
+      });
+    }
   }
 
   for (const section of sections) {
     // YouTube search results are imported as pending candidates only: API metadata
     // and SafeSearch cannot inspect every frame/audio segment of the actual video.
     const youtubeKey = Deno.env.get("YOUTUBE_API_KEY");
-    if (youtubeKey && !youtubeQuotaExhausted && !isScheduledRun) {
+    if (youtubeKey && !youtubeQuotaExhausted) {
       try {
         const search = new URL("https://www.googleapis.com/youtube/v3/search");
         search.search = new URLSearchParams({
@@ -455,8 +472,10 @@ Deno.serve(async (req) => {
           safeSearch: "strict", videoEmbeddable: "true",
           relevanceLanguage: "ar", regionCode: "YE", order: "relevance",
         }).toString();
+        discoveryStats.youtube.queries++;
         const found = await getJson(search);
         const items = Array.isArray(found?.items) ? found.items : [];
+        discoveryStats.youtube.results += items.length;
         const ids = items.map((v: any) => clean(v?.id?.videoId, 20))
           .filter((id: string) => /^[A-Za-z0-9_-]{11}$/.test(id));
         if (ids.length) {
@@ -480,6 +499,7 @@ Deno.serve(async (req) => {
             if (!safeIds.has(id) || !title) continue;
             // YouTube page URLs cannot be inspected as direct media by Gemini here;
             // they remain pending for administrator review.
+            discoveryStats.youtube.eligible++;
             await saveCandidate({
               title, description, category: section.category,
               url: `https://www.youtube.com/watch?v=${id}`,
@@ -489,6 +509,7 @@ Deno.serve(async (req) => {
           }
         }
       } catch (e) {
+        discoveryStats.youtube.errors++;
         const message = e instanceof Error ? e.message : "تعذر البحث";
         if (/HTTP 429|quota exceeded|quota.*exceed/i.test(message)) {
           youtubeQuotaExhausted = true;
@@ -512,8 +533,10 @@ Deno.serve(async (req) => {
       u.searchParams.set("gsrnamespace", "6"); u.searchParams.set("gsrlimit", String(maxPerSection));
       u.searchParams.set("prop", "imageinfo"); u.searchParams.set("iiprop", "url|mime|extmetadata");
       u.searchParams.set("iiextmetadatafilter", "LicenseShortName|LicenseUrl|Artist|Credit|AttributionRequired|Restrictions|ImageDescription");
+      discoveryStats.wikimedia.queries++;
       const payload = await getJson(u);
       const pages = Object.values(payload?.query?.pages ?? {}) as Array<Record<string, unknown>>;
+      discoveryStats.wikimedia.results += pages.length;
       for (const page of pages) {
         const info = (page.imageinfo as Array<Record<string, unknown>> | undefined)?.[0];
         if (!info) continue;
@@ -535,12 +558,14 @@ Deno.serve(async (req) => {
           clean(ext.AttributionRequired?.value, 20).toLowerCase() === "true" ? "يتطلب نسب العمل لصاحبه." : "",
           clean(ext.Restrictions?.value, 250),
         ].filter(Boolean).join("\n");
+        discoveryStats.wikimedia.eligible++;
         await saveCandidate({
           title, description: [clean(ext.ImageDescription?.value, 900), attribution].filter(Boolean).join("\n\n"),
           category: section.category, url: direct as string, source: "Wikimedia Commons", licenseApproved: true,
         });
       }
     } catch (e) {
+      discoveryStats.wikimedia.errors++;
       skipped.push({ title: section.category, reason: `Wikimedia Commons: ${e instanceof Error ? e.message : "تعذر البحث"}` });
     }
 
@@ -557,8 +582,11 @@ Deno.serve(async (req) => {
       q.searchParams.append("fl[]", "licenseurl");
       q.searchParams.set("rows", String(maxPerSection));
       q.searchParams.set("output", "json");
+      discoveryStats.archive.queries++;
       const result = await getJson(q);
-      for (const doc of result?.response?.docs ?? []) {
+      const archiveDocs = result?.response?.docs ?? [];
+      discoveryStats.archive.results += archiveDocs.length;
+      for (const doc of archiveDocs) {
         const identifier = clean(doc.identifier, 120);
         const licenseUrl = clean(doc.licenseurl, 500);
         if (!/creativecommons\.org\/(licenses\/by(-sa)?\/4\.0|publicdomain\/zero\/1\.0)/i.test(licenseUrl)) continue;
@@ -570,6 +598,7 @@ Deno.serve(async (req) => {
           !String(file.name).includes("/") && String(file.source ?? "") !== "metadata");
         if (!mp4) continue;
         const direct = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(String(mp4.name))}`;
+        discoveryStats.archive.eligible++;
         await saveCandidate({
           title: clean(doc.title, 180),
           description: [
@@ -585,6 +614,7 @@ Deno.serve(async (req) => {
         });
       }
     } catch (e) {
+      discoveryStats.archive.errors++;
       skipped.push({ title: section.category, reason: `Internet Archive: ${e instanceof Error ? e.message : "تعذر البحث"}` });
     }
 
@@ -594,8 +624,11 @@ Deno.serve(async (req) => {
         const u = new URL("https://images-api.nasa.gov/search");
         u.searchParams.set("q", section.nasa); u.searchParams.set("media_type", "video");
         u.searchParams.set("page_size", String(maxPerSection));
+        discoveryStats.nasa.queries++;
         const payload = await getJson(u);
-        for (const item of payload?.collection?.items ?? []) {
+        const nasaItems = payload?.collection?.items ?? [];
+        discoveryStats.nasa.results += nasaItems.length;
+        for (const item of nasaItems) {
           const meta = item?.data?.[0] ?? {};
           const title = clean(meta.title, 180), description = clean(meta.description, 1200);
           const nasaId = clean(meta.nasa_id, 80), asset = item?.href;
@@ -604,9 +637,11 @@ Deno.serve(async (req) => {
           const direct = Array.isArray(assets) ? assets.find((v) => typeof v === "string" &&
             /^https:\/\/images-assets\.nasa\.gov\/video\/[a-zA-Z0-9_./-]+\.mp4(?:\?.*)?$/i.test(v)) : null;
           if (typeof direct !== "string") continue;
+          discoveryStats.nasa.eligible++;
           await saveCandidate({ title, description, category: section.category, url: direct, language: "الإنجليزية", source: "NASA Image and Video Library" });
         }
       } catch (e) {
+        discoveryStats.nasa.errors++;
         skipped.push({ title: section.category, reason: `NASA: ${e instanceof Error ? e.message : "تعذر البحث"}` });
       }
     }
@@ -616,6 +651,7 @@ Deno.serve(async (req) => {
     sources: ["YouTube Data API", "Wikimedia Commons", "Internet Archive", "NASA (للموضوعات العلمية ذات الصلة)"],
     sections: sections.map((s) => s.category), imported_count: imported.length, imported,
     skipped_count: skipped.length, skipped: skipped.slice(0, 40),
+    discovery_stats: discoveryStats,
     approved_categories: approvedCategories,
     moderation: "Only candidates in manager-approved categories with explicit reuse rights and a successful Gemini inspection at confidence >= 0.99 and no concerns can auto-publish. YouTube page results, uncertain, unsupported, unlicensed, failed or flagged candidates remain pending for admin review.",
     trigger: isScheduledRun ? "scheduled" : "admin",
