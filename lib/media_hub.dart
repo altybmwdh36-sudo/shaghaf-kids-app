@@ -384,7 +384,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       if (payload is Map && payload['items'] is List) {
         results = (payload['items'] as List).map<ShaghafVideo>((item) {
           final data = Map<String, dynamic>.from(item as Map);
-          final source = (data['source'] ?? 'مصدر مجاني').toString();
+          final source = (data['source'] ?? 'مصدر خارجي').toString();
           return ShaghafVideo(
             title: (data['title'] ?? '').toString().trim(),
             description: (data['description'] ?? '').toString().trim(),
@@ -508,7 +508,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         hasMoreRemote = found.isNotEmpty && rows.length == _pageSize;
         connected = true;
         connectionMessage = combined.isEmpty
-          ? 'لا توجد نتائج من شغف أو المصادر المجانية لهذا البحث حالياً.'
+          ? 'لا توجد نتائج من شغف أو مصادر الفيديو المتنوعة لهذا البحث حالياً.'
           : suggestions.isNotEmpty
               ? 'نعرض فيديوهات شغف المنشورة أولاً، ثم مقترحات خارجية غير مراجعة.'
               : 'هذه نتائج منشورة بعد مراجعة شغف.';
@@ -629,7 +629,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           hasMoreRemote = items.isNotEmpty && rows.length == _pageSize;
           connected = true;
           if (remoteVideos.isEmpty) {
-            connectionMessage = 'لا توجد فيديوهات متاحة حالياً من شغف أو المصادر المجانية.';
+            connectionMessage = 'لا توجد فيديوهات متاحة حالياً من شغف أو مصادر الفيديو المتنوعة.';
           } else if (isExternalSuggestions) {
             connectionMessage = 'فيديوهات شغف المنشورة أولاً، تليها مقترحات خارجية لم تُراجع أو تُنشر من شغف.';
           } else {
@@ -715,7 +715,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('اكتشف وشاهد', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 5),
-                Text(connected ? 'فيديوهات من شغف ومصادر مجانية متعددة' : 'اكتشف المحتوى المفيد عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
+                Text(connected ? 'فيديوهات من شغف ومصادر فيديو متنوعة' : 'اكتشف المحتوى المفيد عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
                 if (loadingRemote) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
                 if (connectionMessage != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(connectionMessage!, style: const TextStyle(color: Colors.orange, fontSize: 12))),
                 const SizedBox(height: 12),
@@ -730,7 +730,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                   onSubmitted: (value) => searchYouTube(value),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: 'ابحث في فيديوهات شغف والمصادر المجانية...' , prefixIcon: const Icon(Icons.search),
+                    hintText: 'ابحث في فيديوهات شغف ومصادر الفيديو المتنوعة...' , prefixIcon: const Icon(Icons.search),
                     suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
                       IconButton(
                         tooltip: _listening ? 'إيقاف البحث الصوتي' : 'البحث بالصوت',
