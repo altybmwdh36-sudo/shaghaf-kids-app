@@ -358,6 +358,9 @@ Deno.serve(async (req) => {
   const skipped: Array<{ title: string; reason: string }> = [];
   const seen = new Set<string>();
   const maxPerSection = Math.max(1, Math.min(Number(body.max_per_section) || 8, 8));
+  // A YouTube daily-quota 429 applies to the whole API project. Stop calling it
+  // for the remaining categories in this invocation; keep trying other sources.
+  let youtubeQuotaExhausted = false;
 
   async function saveCandidate(candidate: {
     title: string; description: string; category: string; url: string;
@@ -435,7 +438,7 @@ Deno.serve(async (req) => {
     // YouTube search results are imported as pending candidates only: API metadata
     // and SafeSearch cannot inspect every frame/audio segment of the actual video.
     const youtubeKey = Deno.env.get("YOUTUBE_API_KEY");
-    if (youtubeKey) {
+    if (youtubeKey && !youtubeQuotaExhausted) {
       try {
         const search = new URL("https://www.googleapis.com/youtube/v3/search");
         search.search = new URLSearchParams({
@@ -478,9 +481,15 @@ Deno.serve(async (req) => {
           }
         }
       } catch (e) {
-        skipped.push({ title: section.category, reason: `YouTube: ${e instanceof Error ? e.message : "تعذر البحث"}` });
+        const message = e instanceof Error ? e.message : "تعذر البحث";
+        if (/HTTP 429|quota exceeded|quota.*exceed/i.test(message)) {
+          youtubeQuotaExhausted = true;
+          skipped.push({ title: section.category, reason: `تم إيقاف طلبات YouTube لبقية هذه الدفعة بسبب نفاد الحصة اليومية: ${message}` });
+        } else {
+          skipped.push({ title: section.category, reason: `YouTube: ${message}` });
+        }
       }
-    } else {
+    } else if (!youtubeKey) {
       skipped.push({ title: section.category, reason: "لم يتم ضبط YOUTUBE_API_KEY على خادم شغف" });
     }
 
