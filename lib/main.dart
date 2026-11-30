@@ -7,7 +7,6 @@ import 'device_guard.dart';
 import 'backend.dart';
 import 'media_hub.dart';
 import 'member_settings.dart';
-import 'admin_console.dart';
 import 'experience_hub.dart';
 
 Future<void> main() async {
@@ -509,15 +508,6 @@ class _HomeScreenState extends State<HomeScreen> {
           Text('أهلاً ${widget.memberName}  •  المشتركون: $_subscriberCount', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70)),
         ]),
         actions: [
-          IconButton(
-            tooltip: 'دخول لوحة المالك',
-            onPressed: () {
-              Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => const AdminConsoleScreen(),
-              )).then((_) => _loadSubscriberCount());
-            },
-            icon: const Icon(Icons.admin_panel_settings_outlined),
-          ),
           IconButton(tooltip: 'تسجيل الخروج', onPressed: widget.onLogout,
             icon: const Icon(Icons.logout_rounded)),
         ],
