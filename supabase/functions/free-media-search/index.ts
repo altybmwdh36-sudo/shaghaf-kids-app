@@ -21,6 +21,26 @@ const unsafe = (value: string) => {
   const text = normalize(value);
   return blockedTerms.some((term) => text.includes(normalize(term)));
 };
+
+// Public providers index most records with English metadata. Translate common
+// Arabic topic words into provider-friendly English search terms so the Arabic
+// first-run feed does not return an empty list simply because of language.
+const providerQuery = (query: string): string => {
+  if (!/[\u0600-\u06FF]/.test(query)) return query;
+  const mappings: Array<[RegExp, string]> = [
+    [/علوم|علمية|علم/i, "science"],
+    [/فضاء|فلك|كواكب|نجوم/i, "space astronomy planets"],
+    [/تعليم|تعليمي|دراسة|مدرسة|طلاب|اطفال/i, "education learning"],
+    [/اختراع|ابتكار|هندسة|تقنية/i, "inventions engineering technology"],
+    [/تاريخ|حضارة|ثقافة/i, "history culture"],
+    [/طبيعة|حيوان|حيوانات|بيئة/i, "nature wildlife environment"],
+    [/طب|صحة|جسم|طبي/i, "medicine health human body"],
+    [/قرآن|قران|اسلام|اسلامي|اخلاق|انبياء|قصص/i, "religion history educational documentary"],
+    [/رياضة|كرة|لاعبين/i, "sports"],
+  ];
+  const terms = mappings.filter(([pattern]) => pattern.test(query)).map(([, term]) => term);
+  return [...new Set(terms)].join(" ") || "science education documentary";
+};
 const clean = (value: unknown, max = 700) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 type Video = { title: string; description: string; category: string; thumbnail: string; videoUrl: string; source: string };
@@ -195,11 +215,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
 
     const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress"];
+    const searchQuery = providerQuery(q);
     const providers = await Promise.allSettled([
-      internetArchive(q),
-      wikimedia(q),
-      nasa(q),
-      libraryOfCongress(q),
+      internetArchive(searchQuery),
+      wikimedia(searchQuery),
+      nasa(searchQuery),
+      libraryOfCongress(searchQuery),
     ]);
     const sourceDiagnostics = providers.map((provider, index) => ({
       source: sourceNames[index],
