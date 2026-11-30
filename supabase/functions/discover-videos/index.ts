@@ -558,7 +558,7 @@ Deno.serve(async (req) => {
       for (const doc of result?.response?.docs ?? []) {
         const identifier = clean(doc.identifier, 120);
         const licenseUrl = clean(doc.licenseurl, 500);
-        if (!/creativecommons\\.org\\/(licenses\\/by(-sa)?\\/4\\.0|publicdomain\\/zero\\/1\\.0)/i.test(licenseUrl)) continue;
+        if (!/creativecommons\.org\/(licenses\/by(-sa)?\/4\.0|publicdomain\/zero\/1\.0)/i.test(licenseUrl)) continue;
         if (!/^[a-zA-Z0-9._-]+$/.test(identifier)) continue;
         const metaUrl = new URL(`https://archive.org/metadata/${identifier}`);
         const meta = await getJson(metaUrl);
