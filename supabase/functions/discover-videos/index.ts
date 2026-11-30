@@ -283,30 +283,17 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!supabaseUrl || !anonKey || !serviceKey) return json({ error: "Server secrets are not configured." }, 500);
-
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const cronSecret = Deno.env.get("SHAGHAF_DISCOVERY_CRON_SECRET");
-  const isScheduledRun = !!cronSecret && token === cronSecret;
-  let actorUserId: string | null = null;
-  if (!isScheduledRun) {
-    if (!token) return json({ error: "Authentication required." }, 401);
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: `Bearer ${token}` } },
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const { data: auth, error: authError } = await userClient.auth.getUser(token);
-    if (authError || !auth.user) return json({ error: "Invalid session." }, 401);
-    const { data: profile } = await userClient.from("profiles").select("role")
-      .eq("id", auth.user.id).maybeSingle();
-    const { data: adminAllowed, error: adminGateError } = await userClient.rpc("is_shaghaf_admin");
-    if (adminGateError || profile?.role !== "admin" || adminAllowed !== true) {
-      return json({ error: "Administrator access is temporarily suspended." }, 403);
-    }
-    actorUserId = auth.user.id;
+  if (!supabaseUrl || !serviceKey || !cronSecret) {
+    return json({ error: "يلزم إعداد أسرار خادم شغف لتشغيل الاكتشاف التلقائي." }, 500);
   }
+
+  // This endpoint is intentionally machine-only. It cannot be invoked by a
+  // manager account or by an ordinary app session.
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!token || token !== cronSecret) return json({ error: "Scheduled service authorization required." }, 401);
+  const isScheduledRun = true;
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
@@ -314,49 +301,33 @@ Deno.serve(async (req) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  // The manager's saved approvals are the single source of truth for discovery.
-  const { data: setting, error: settingError } = await db.from("app_settings")
-    .select("value").eq("key", "discovery_approved_categories").maybeSingle();
-  if (settingError) {
-    return json({ error: "تعذر قراءة موافقات الأقسام من app_settings.", details: settingError.message }, 500);
-  }
-  const rawApproved = setting?.value && typeof setting.value === "object"
-    ? (setting.value as Record<string, unknown>).categories : [];
-  const approvedCategories = Array.isArray(rawApproved)
-    ? [...new Set(rawApproved.filter((v): v is string => typeof v === "string").map((v) => clean(v, 100)).filter(Boolean))]
-    : [];
-
+  // Every built-in category is enabled automatically; no manager approval row
+  // or app_settings permission is read or required.
+  const allCategories = Object.keys(SECTIONS);
   const requested = Array.isArray(body.categories)
     ? [...new Set(body.categories.filter((v): v is string => typeof v === "string").map((v) => clean(v, 100)).filter(Boolean))]
     : [];
   const topic = clean(body.topic, 180);
-  // Scheduled discovery is chunked so all 69 approved categories can be
-  // processed reliably without one long-running Edge Function invocation.
   const batchSize = Math.max(1, Math.min(Number(body.batch_size) || 8, 12));
-  const batchOffset = Math.max(0, Math.min(Number(body.batch_offset) || 0, approvedCategories.length));
-  const selectedCategories = isScheduledRun
-    ? (requested.length
-        ? requested.filter((name) => approvedCategories.includes(name))
-        : approvedCategories.slice(batchOffset, batchOffset + batchSize))
-    : requested.filter((name) => approvedCategories.includes(name));
-  if (requested.some((name) => !approvedCategories.includes(name))) {
-    return json({ error: "بعض الأقسام المطلوبة غير معتمدة من المدير. احفظ موافقة القسم أولاً." }, 403);
+  const batchOffset = Math.max(0, Math.min(Number(body.batch_offset) || 0, allCategories.length));
+  if (requested.some((name) => !Object.prototype.hasOwnProperty.call(SECTIONS, name))) {
+    return json({ error: "طلب الاكتشاف يحتوي على قسم غير معروف." }, 400);
   }
-  if (!selectedCategories.length && !topic) {
-    return json({ error: "لا توجد أقسام معتمدة للنشر التلقائي. اختر الأقسام واحفظ موافقة المدير أولاً." }, 400);
-  }
-  const sections: Section[] = selectedCategories.map((name) =>
-    SECTIONS[name] ?? { category: name, terms: name }
-  );
-  // Free-text searches are discovery-only; they cannot bypass category approval.
+  const selectedCategories = requested.length
+    ? requested
+    : allCategories.slice(batchOffset, batchOffset + batchSize);
   if (topic) {
     const topicCategory = clean(body.topic_category, 100);
-    if (!topicCategory || !approvedCategories.includes(topicCategory)) {
-      return json({ error: "البحث الحر لا ينشر تلقائياً إلا عند ربطه بقسم معتمد من المدير." }, 403);
+    if (!topicCategory || !Object.prototype.hasOwnProperty.call(SECTIONS, topicCategory)) {
+      return json({ error: "يجب ربط البحث بقسم معروف في منصة شغف." }, 400);
     }
+  }
+  const sections: Section[] = selectedCategories.map((name) => SECTIONS[name]);
+  if (topic) {
+    const topicCategory = clean(body.topic_category, 100);
     sections.push({ category: topicCategory, terms: topic });
   }
-  if (!sections.length) return json({ error: "لا توجد أقسام بحث معروفة." }, 400);
+  if (!sections.length) return json({ error: "لا توجد أقسام بحث لهذه الدفعة." }, 400);
   const imported: Array<{ title: string; category: string; source: string; status: string; moderation_decision?: string; moderation_reason?: string }> = [];
   const discoveryStats = {
     youtube: { queries: 0, results: 0, eligible: 0, errors: 0 },
@@ -405,18 +376,18 @@ Deno.serve(async (req) => {
     };
     let moderationCheckedAt: string | null = null;
 
-    // Automatic publication is limited to manager-approved categories AND
+    // Automatic publication is limited to known platform categories AND
     // direct media that Gemini inspected successfully with very high confidence.
     // YouTube search metadata alone never proves the actual video/audio is safe.
-    const categoryApproved = approvedCategories.includes(candidate.category);
-    if (!metadataFlagged && categoryApproved && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
+    const categoryEligible = Object.prototype.hasOwnProperty.call(SECTIONS, candidate.category);
+    if (!metadataFlagged && categoryEligible && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
       try {
         const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description);
         moderationProvider = "Google Gemini API (gemini-2.5-flash-lite)";
         moderationCheckedAt = new Date().toISOString();
         moderationResult = { ...decision, decision: decision.safe && decision.confidence >= 0.99 &&
           decision.concerns.length === 0 ? "auto_approved" : "review" };
-        if (categoryApproved && decision.safe && decision.confidence >= 0.99 && decision.concerns.length === 0) {
+        if (categoryEligible && decision.safe && decision.confidence >= 0.99 && decision.concerns.length === 0) {
           status = "published";
         }
       } catch (e) {
@@ -446,11 +417,9 @@ Deno.serve(async (req) => {
       moderation_result: moderationResult,
       moderation_checked_at: moderationCheckedAt,
       allow_comments: false,
-      created_by: actorUserId,
-    };
-    const { created_by: _createdBy, ...retryPayload } = videoPayload;
+      };
     const { error } = retryPending
-      ? await db.from("videos").update(retryPayload).eq("id", exists.id).eq("status", "pending")
+      ? await db.from("videos").update(videoPayload).eq("id", exists.id).eq("status", "pending")
       : await db.from("videos").insert(videoPayload);
     if (error) {
       discoveryStats.candidates.databaseErrors++;
@@ -659,9 +628,10 @@ Deno.serve(async (req) => {
     sections: sections.map((s) => s.category), imported_count: imported.length, imported,
     skipped_count: skipped.length, skipped: skipped.slice(0, 40),
     discovery_stats: discoveryStats,
-    approved_categories: approvedCategories,
-    moderation: "Only candidates in manager-approved categories with explicit reuse rights and a successful Gemini inspection at confidence >= 0.99 and no concerns can auto-publish. YouTube page results, uncertain, unsupported, unlicensed, failed or flagged candidates remain pending for admin review.",
-    trigger: isScheduledRun ? "scheduled" : "admin",
-    notice: "Gemini screening is an imperfect automated triage, not a safety guarantee. Video API sampling may miss brief events; uncertain cases remain pending and admin reporting/review remains necessary.",
+    enabled_categories: allCategories.length,
+    moderation: "Candidates in built-in categories auto-publish only when explicit reuse rights are verified and Gemini inspects the direct media with confidence >= 0.99 and no concerns. YouTube pages and uncertain, unsupported, unlicensed, failed or flagged candidates remain unpublished pending a supported full-media inspection.",
+    trigger: "scheduled",
+    notice: "Automated screening reduces risk but is not a safety guarantee. Uncertain content is not published automatically."
+
   });
 });
