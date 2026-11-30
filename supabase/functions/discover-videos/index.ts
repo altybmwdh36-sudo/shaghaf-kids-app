@@ -357,7 +357,7 @@ Deno.serve(async (req) => {
     sections.push({ category: topicCategory, terms: topic });
   }
   if (!sections.length) return json({ error: "لا توجد أقسام بحث معروفة." }, 400);
-  const imported: Array<{ title: string; category: string; source: string; status: string }> = [];
+  const imported: Array<{ title: string; category: string; source: string; status: string; moderation_decision?: string; moderation_reason?: string }> = [];
   const discoveryStats = {
     youtube: { queries: 0, results: 0, eligible: 0, errors: 0 },
     wikimedia: { queries: 0, results: 0, eligible: 0, errors: 0 },
