@@ -656,8 +656,17 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     return source.where((video) {
       if (showSavedOnly && !savedVideoUrls.contains(video.videoUrl)) return false;
       final text = '${video.title} ${video.description} ${video.category} ${video.sourceName}'.toLowerCase();
+      final categoryTerms = switch (selectedCategory) {
+        'تعليم' => ['تعليم', 'دراسة', 'معرفة'],
+        'علوم وفضاء' => ['علوم', 'فضاء', 'اكتشاف'],
+        'اختراعات' => ['اختراع', 'ابتكار', 'هندسة', 'مشاريع'],
+        'دين وقيم' => ['دين', 'قرآن', 'إسلام', 'أخلاق', 'قيم'],
+        'وثائقيات' => ['وثائقي', 'طبيعة', 'حيوان', 'تاريخ'],
+        'ترفيه نظيف' => ['فكاهة', 'ترفيه', 'ألغاز', 'كوميديا'],
+        _ => <String>[],
+      };
       final categoryOk = selectedCategory == 'الكل' ||
-          text.contains(selectedCategory.toLowerCase());
+          categoryTerms.any(text.contains);
       return categoryOk && (q.isEmpty || text.contains(q));
     }).toList();
   }
