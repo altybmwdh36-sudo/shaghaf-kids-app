@@ -381,7 +381,7 @@ class _HomeScreenState extends State<HomeScreen> {
             unawaited(_showBlockedSearchWarning());
             return;
           }
-          setState(() => tab = 1);
+          setState(() => tab = 0);
         }
       },
     );
@@ -505,7 +505,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   unawaited(_showBlockedSearchWarning());
                   return;
                 }
-                setState(() { query = v.trim(); tab = 1; });
+                setState(() { query = v.trim(); tab = 0; });
               },
               onChanged: (v) => setState(() => query = v),
               decoration: InputDecoration(hintText: 'ابحث بالكتابة أو اضغط الميكروفون...',
