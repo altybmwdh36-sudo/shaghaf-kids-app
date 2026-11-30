@@ -21,6 +21,7 @@ on:
       - "supabase/migrations/202611290006_restore_owner_admin_role.sql"
       - "supabase/migrations/202611300001_persist_approved_discovery_categories.sql"
       - "supabase/migrations/202611300002_temporary_admin_access_freeze.sql"
+      - "supabase/migrations/202611300003_grant_service_role_app_settings.sql"
       - ".github/workflows/deploy-discover-videos.yml"
 
 permissions:
@@ -179,6 +180,25 @@ jobs:
             exit 1
           fi
           echo "Persisted the one-time approval of all 69 categories."
+
+      - name: Grant Edge Function access to approved category settings
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload="$(jq -n --arg query "$(cat supabase/migrations/202611300003_grant_service_role_app_settings.sql)" '{query: $query}')"
+          response_file="$(mktemp)"
+          status="$(curl -sS -o "$response_file" -w "%{http_code}" \\
+            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \\
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \\
+            -H "Content-Type: application/json" \\
+            --data-binary "$payload")"
+          if [ "$status" != "201" ]; then
+            cat "$response_file"
+            echo "::error::Could not grant service_role access to app_settings (HTTP $status)."
+            exit 1
+          fi
+          echo "Granted service_role access to app_settings."
 
       - name: Restore Shaghaf administrator access
         env:
