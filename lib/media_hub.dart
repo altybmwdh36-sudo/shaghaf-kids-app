@@ -387,13 +387,17 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://') &&
           !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
+      final suggestions = found.isEmpty ? await _fetchYouTubeFallback(term) : <ShaghafVideo>[];
       if (mounted) setState(() {
-        remoteVideos = found;
-        hasMoreRemote = rows.length == _pageSize;
+        remoteVideos = found.isNotEmpty ? found : suggestions;
+        isYouTubeSearch = found.isEmpty && suggestions.isNotEmpty;
+        hasMoreRemote = found.isNotEmpty && rows.length == _pageSize;
         connected = true;
-        connectionMessage = found.isEmpty
-          ? 'لا توجد فيديوهات منشورة ومراجعة تطابق هذا البحث حالياً.'
-          : 'هذه نتائج منشورة بعد مراجعة شغف.';
+        connectionMessage = found.isNotEmpty
+          ? 'هذه نتائج منشورة بعد مراجعة شغف.'
+          : suggestions.isNotEmpty
+              ? 'هذه مقترحات من YouTube وليست فيديوهات منشورة أو مراجعة من شغف.'
+              : 'لا توجد نتائج منشورة أو مقترحات متاحة لهذا البحث حالياً.';
       });
     } catch (e) {
       final suggestions = await _fetchYouTubeFallback(term);
