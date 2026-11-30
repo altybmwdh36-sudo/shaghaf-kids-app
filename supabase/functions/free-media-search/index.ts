@@ -24,8 +24,8 @@ const unsafe = (value: string) => {
 const clean = (value: unknown, max = 700) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 type Video = { title: string; description: string; category: string; thumbnail: string; videoUrl: string; source: string };
-const requestJson = async (url: string) => {
-  const response = await fetch(url, { signal: AbortSignal.timeout(6000), headers: { "User-Agent": "ShaghafKidsPlatform/1.0 (educational video discovery)" } });
+const requestJson = async (url: string, timeoutMs = 12000) => {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { "User-Agent": "Mozilla/5.0 (compatible; ShaghafKidsPlatform/1.0; +https://github.com/altybmwdh36-sudo/shaghaf-kids-app)", "Accept": "application/json" } });
   if (!response.ok) throw new Error("upstream " + response.status);
   return await response.json();
 };
@@ -205,6 +205,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       source: sourceNames[index],
       status: provider.status === "fulfilled" ? "ok" : "error",
       results: provider.status === "fulfilled" ? provider.value.length : 0,
+      ...(provider.status === "rejected" ? { error: clean(String(provider.reason?.message ?? provider.reason), 180) } : {}),
     }));
     const items: Video[] = [];
     const seen = new Set<string>();
