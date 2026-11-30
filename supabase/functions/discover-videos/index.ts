@@ -196,7 +196,7 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
       body: JSON.stringify({ file: { display_name: "Shaghaf safety review" } }),
       signal: AbortSignal.timeout(20000),
     });
-    if (!start.ok) throw new Error("Gemini upload session could not be created");
+    if (!start.ok) throw new Error(`Gemini upload session failed HTTP ${start.status}: ${(await start.text().catch(() => "")).slice(0, 240)}`);
     const uploadUrl = start.headers.get("x-goog-upload-url");
     if (!uploadUrl) throw new Error("Gemini upload URL was not returned");
 
@@ -211,7 +211,7 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
       body: bytes,
       signal: AbortSignal.timeout(30000),
     });
-    if (!uploaded.ok) throw new Error("Gemini media upload failed");
+    if (!uploaded.ok) throw new Error(`Gemini media upload failed HTTP ${uploaded.status}: ${(await uploaded.text().catch(() => "")).slice(0, 240)}`);
     let file = await uploaded.json();
     uploadedName = String(file.name ?? "");
     if (!uploadedName) throw new Error("Gemini did not return a media file identifier");
@@ -222,7 +222,7 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
       const poll = await fetch(`https://generativelanguage.googleapis.com/v1beta/${uploadedName}?key=${encodeURIComponent(apiKey)}`, {
         signal: AbortSignal.timeout(12000),
       });
-      if (!poll.ok) throw new Error("Gemini media processing status could not be verified");
+      if (!poll.ok) throw new Error(`Gemini media status failed HTTP ${poll.status}: ${(await poll.text().catch(() => "")).slice(0, 240)}`);
       file = await poll.json();
     }
     if (file.state !== "ACTIVE" || !file.uri) throw new Error("Gemini media processing did not finish in time");
@@ -252,7 +252,7 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
         signal: AbortSignal.timeout(45000),
       },
     );
-    if (!analysis.ok) throw new Error("Gemini video analysis failed");
+    if (!analysis.ok) throw new Error(`Gemini video analysis failed HTTP ${analysis.status}: ${(await analysis.text().catch(() => "")).slice(0, 240)}`);
     const payload = await analysis.json();
     const answer = payload?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
     if (!answer) throw new Error("Gemini returned no moderation decision");
@@ -461,7 +461,7 @@ Deno.serve(async (req) => {
       imported.push({
       title: candidate.title, category: candidate.category, source: candidate.source, status,
       moderation_decision: String(moderationResult.decision ?? "review"),
-      moderation_reason: clean(moderationResult.reason ?? moderationResult.details ?? moderationResult.explanation, 220),
+      moderation_reason: clean(moderationResult.details ?? moderationResult.reason ?? moderationResult.explanation, 220),
       });
     }
   }
