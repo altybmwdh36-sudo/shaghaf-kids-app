@@ -124,7 +124,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     if (mounted) setState(() => _listening = true);
   }
 
-  bool isYouTubeSearch = false;
+  bool isExternalSuggestions = false;
   bool showSavedOnly = false;
   final Set<String> savedVideoUrls = <String>{};
   final List<ShaghafVideo> savedVideos = <ShaghafVideo>[];
@@ -443,7 +443,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     setState(() {
       query = term;
       loadingRemote = true;
-      isYouTubeSearch = false;
+      isExternalSuggestions = false;
       connectionMessage = null;
       remoteVideos = [];
     });
@@ -471,24 +471,24 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       final suggestions = found.isEmpty ? await _fetchExternalSuggestions(term) : <ShaghafVideo>[];
       if (mounted) setState(() {
         remoteVideos = found.isNotEmpty ? found : suggestions;
-        isYouTubeSearch = found.isEmpty && suggestions.isNotEmpty;
+        isExternalSuggestions = found.isEmpty && suggestions.isNotEmpty;
         hasMoreRemote = found.isNotEmpty && rows.length == _pageSize;
         connected = true;
         connectionMessage = found.isNotEmpty
           ? 'هذه نتائج منشورة بعد مراجعة شغف.'
           : suggestions.isNotEmpty
-              ? 'هذه مقترحات من YouTube وليست فيديوهات منشورة أو مراجعة من شغف.'
+              ? 'هذه مقترحات من مصادر خارجية وليست فيديوهات منشورة أو مراجعة من شغف.'
               : 'لا توجد نتائج منشورة أو مقترحات متاحة لهذا البحث حالياً.';
       });
     } catch (e) {
       final suggestions = await _fetchExternalSuggestions(term);
       if (mounted) setState(() {
         remoteVideos = suggestions;
-        isYouTubeSearch = suggestions.isNotEmpty;
+        isExternalSuggestions = suggestions.isNotEmpty;
         hasMoreRemote = false;
         connected = shaghafBackendReady;
         connectionMessage = suggestions.isNotEmpty
-            ? 'هذه مقترحات من YouTube وليست فيديوهات منشورة أو مراجعة من شغف.'
+            ? 'هذه مقترحات من مصادر خارجية وليست فيديوهات منشورة أو مراجعة من شغف.'
             : 'تعذّر البحث حالياً. تحقق من اتصال الإنترنت وإعداد خدمة البحث.';
       });
     } finally {
@@ -587,13 +587,13 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       if (mounted) {
         setState(() {
           remoteVideos = loadMore ? [...remoteVideos, ...items] : (items.isNotEmpty ? items : suggestions);
-          isYouTubeSearch = items.isEmpty && suggestions.isNotEmpty;
+          isExternalSuggestions = items.isEmpty && suggestions.isNotEmpty;
           hasMoreRemote = items.isNotEmpty && rows.length == _pageSize;
           connected = true;
           if (remoteVideos.isEmpty) {
-            connectionMessage = 'لا توجد فيديوهات متاحة حالياً، وتعذر جلب مقترحات YouTube.';
-          } else if (isYouTubeSearch) {
-            connectionMessage = 'نعرض مقترحات من YouTube؛ هذه المقاطع لم تُراجع أو تُنشر من شغف.';
+            connectionMessage = 'لا توجد فيديوهات متاحة حالياً من المصادر المتاحة.';
+          } else if (isExternalSuggestions) {
+            connectionMessage = 'نعرض مقترحات من مصادر خارجية؛ هذه المقاطع لم تُراجع أو تُنشر من شغف.';
           } else {
             connectionMessage = 'هذه فيديوهات شغف المنشورة.';
           }
@@ -604,10 +604,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       if (suggestions.isNotEmpty && mounted) {
         setState(() {
           remoteVideos = suggestions;
-          isYouTubeSearch = true;
+          isExternalSuggestions = true;
           hasMoreRemote = false;
           connected = false;
-          connectionMessage = 'تعذر خادم شغف؛ نعرض مقترحات YouTube الخارجية، وهي غير مراجعة أو منشورة من شغف.';
+          connectionMessage = 'تعذر خادم شغف؛ نعرض مقترحات خارجية، وهي غير مراجعة أو منشورة من شغف.';
         });
       } else {
         await _showCachedFeedIfAvailable();
@@ -633,7 +633,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   List<ShaghafVideo> get filteredVideos {
     final q = query.trim().toLowerCase();
     final source = showSavedOnly ? savedVideos : allVideos;
-    if (isYouTubeSearch && !showSavedOnly) return source;
+    if (isExternalSuggestions && !showSavedOnly) return source;
     return source.where((video) {
       if (showSavedOnly && !savedVideoUrls.contains(video.videoUrl)) return false;
       final text = '${video.title} ${video.description} ${video.category} ${video.sourceName}'.toLowerCase();
@@ -644,7 +644,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   Future<void> openVideo(int index, List<ShaghafVideo> videos) async {
     if (index < 0 || index >= videos.length) return;
     final selected = videos[index];
-    if (!showSavedOnly && !isYouTubeSearch) {
+    if (!showSavedOnly && !isExternalSuggestions) {
       setState(() => remoteVideos.removeWhere((v) => v.videoUrl == selected.videoUrl));
       await _rememberFeedVideo(selected.videoUrl);
     }
@@ -653,7 +653,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       backgroundColor: Colors.black,
       builder: (context) => _ShaghafVideoPlayer(videos: videos, initialIndex: index),
     );
-    if (mounted && !showSavedOnly && !isYouTubeSearch && query.trim().isEmpty) {
+    if (mounted && !showSavedOnly && !isExternalSuggestions && query.trim().isEmpty) {
       await refreshOnlineVideos();
     }
   }
@@ -689,7 +689,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                   onSubmitted: (value) => searchYouTube(value),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: 'ابحث في فيديوهات شغف وYouTube...' , prefixIcon: const Icon(Icons.search),
+                    hintText: 'ابحث في فيديوهات شغف والمصادر المجانية...' , prefixIcon: const Icon(Icons.search),
                     suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
                       IconButton(
                         tooltip: _listening ? 'إيقاف البحث الصوتي' : 'البحث بالصوت',
@@ -781,7 +781,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               ),
             )),
           if (videos.isEmpty)
-            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isYouTubeSearch ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة ومراجعة حالياً. نعمل على إثراء شغف بالمحتوى المفيد والآمن.')))),
+            SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isExternalSuggestions ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات منشورة ومراجعة حالياً. نعمل على إثراء شغف بالمحتوى المفيد والآمن.')))),
           const SliverToBoxAdapter(child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 22),
             child: Text('تعرض شغف الفيديوهات التي اجتازت المراجعة واعتمدتها الإدارة. نرحب بالإبلاغ عن أي محتوى غير مناسب للمساعدة في حماية المجتمع.',
