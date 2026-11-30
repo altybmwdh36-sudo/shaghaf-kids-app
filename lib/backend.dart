@@ -39,37 +39,12 @@ Future<bool> _initializeBackend() async {
 
 /// Blocks explicit, sexualized, exploitative, scam and graphic-violence searches.
 bool isShaghafBlockedSearch(String value) {
-  String normalize(String input) => input.toLowerCase()
-      .replaceAll(RegExp(r'[\u064B-\u065F\u0670ـ]'), '')
-      .replaceAll(RegExp(r'[أإآ]'), 'ا')
-      .replaceAll('ة', 'ه')
-      .replaceAll('ى', 'ي')
-      .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06FF]+'), ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-  final normalized = normalize(value);
-  if (normalized.isEmpty) return false;
-  const terms = <String>[
-    'porn', 'porno', 'xxx', 'adult', 'adult video', 'adult only', '18 plus',
-    'sexual', 'sex', 'sexually explicit', 'erotic', 'hentai', 'onlyfans',
-    'nude', 'nudes', 'naked', 'sexy', 'seductive', 'lingerie', 'underwear model',
-    'اباحي', 'اباحيه', 'الاباحي', 'الاباحيه', 'اباحيات', 'جنس', 'الجنس', 'جنسي', 'الجنسي', 'جنسيه', 'الجنسيه',
-    'مثير جنسيا', 'مثير جنسي', 'محتوى جنسي', 'مقاطع جنسيه', 'عري', 'العري', 'تعري', 'التعري', 'تعري كامل', 'صور عاريه', 'مقاطع عاريه', 'مشاهد اباحيه', 'افلام اباحيه', 'للكبار فقط',
-    'محتوي للكبار', 'ايحاءات', 'ايحائي', 'اغراء', 'ملابس داخليه', 'ملابس مثيره',
-    'صور فاضحه', 'مقاطع فاضحه', 'افلام للكبار', 'مشاهد ساخنه',
-    'gore', 'graphic violence', 'beheading', 'torture', 'execution',
-    'دموي', 'ذبح', 'تعذيب', 'اعدام', 'مشاهد عنف شديد',
-    'scam', 'fraud', 'phishing', 'guaranteed profit', 'double your money',
-    'free money', 'claim your prize', 'investment guaranteed', 'click this link',
-    'احتيال', 'نصب', 'ربح مضمون', 'استثمار مضمون', 'ضاعف اموالك',
-    'اربح المال بسرعه', 'ربح سريع', 'روابط مشبوهه', 'اضغط الرابط', 'ارسل بياناتك', 'كلمه المرور', 'بطاقه بنكيه',
-    'جائزه مجانيه', 'اربح هاتف', 'علاج سحري',
-  ];
-  final padded = ' $normalized ';
-  return terms.any((term) {
-    final needle = normalize(term);
-    return needle.isNotEmpty && padded.contains(' $needle ');
-  });
+  // TEMPORARY DIAGNOSTIC BRANCH ONLY:
+  // Bypass the duplicate client-side filter so we can isolate whether it
+  // interferes with discovery/search UI. The server-side unsafe-content
+  // checks in the Edge Functions remain enabled. Do not merge this branch
+  // into production or publish it as a child-facing build.
+  return false;
 }
 
 /// Stable random installation token. It is pseudonymous and contains no
