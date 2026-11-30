@@ -822,10 +822,12 @@ class _ShaghafVideoPlayer extends StatefulWidget {
 
 class _ShaghafVideoPlayerState extends State<_ShaghafVideoPlayer> {
   late final PageController pageController;
+  late int activeIndex;
 
   @override
   void initState() {
     super.initState();
+    activeIndex = widget.initialIndex;
     pageController = PageController(initialPage: widget.initialIndex);
   }
 
@@ -841,15 +843,21 @@ class _ShaghafVideoPlayerState extends State<_ShaghafVideoPlayer> {
     child: PageView.builder(
       controller: pageController,
       scrollDirection: Axis.vertical,
+      onPageChanged: (index) => setState(() => activeIndex = index),
       itemCount: widget.videos.length,
-      itemBuilder: (context, index) => _ShaghafVideoPage(key: ValueKey(widget.videos[index].videoUrl), video: widget.videos[index]),
+      itemBuilder: (context, index) => _ShaghafVideoPage(
+        key: ValueKey(widget.videos[index].videoUrl),
+        video: widget.videos[index],
+        isActive: index == activeIndex,
+      ),
     ),
   );
 }
 
 class _ShaghafVideoPage extends StatefulWidget {
-  const _ShaghafVideoPage({super.key, required this.video});
+  const _ShaghafVideoPage({super.key, required this.video, required this.isActive});
   final ShaghafVideo video;
+  final bool isActive;
   @override
   State<_ShaghafVideoPage> createState() => _ShaghafVideoPageState();
 }
@@ -858,54 +866,95 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
   VideoPlayerController? controller;
   YoutubePlayerController? youtubeController;
   bool loading = true;
+  bool _initializing = false;
   String? error;
 
   @override
   void initState() {
     super.initState();
-    unawaited(recordShaghafVideoView(widget.video.videoUrl, category: widget.video.category));
-    initializeVideo();
+    if (widget.isActive) {
+      unawaited(recordShaghafVideoView(widget.video.videoUrl, category: widget.video.category));
+      unawaited(initializeVideo());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _ShaghafVideoPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive == widget.isActive) return;
+    if (widget.isActive) {
+      unawaited(recordShaghafVideoView(widget.video.videoUrl, category: widget.video.category));
+      if (controller?.value.isInitialized == true) {
+        unawaited(controller!.play());
+      } else if (youtubeController != null) {
+        youtubeController!.play();
+      } else {
+        unawaited(initializeVideo());
+      }
+    } else {
+      unawaited(controller?.pause());
+      youtubeController?.pause();
+    }
   }
 
   Future<void> initializeVideo() async {
-    final youtubeId = widget.video.youtubeId;
-    final uri = Uri.tryParse(widget.video.videoUrl);
-    final isDirectVideo = uri != null &&
-        uri.scheme == 'https' &&
-        RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)$', caseSensitive: false).hasMatch(uri.path);
-    if (youtubeId == null && !isDirectVideo) {
-      if (mounted) {
-        setState(() {
-          loading = false;
-          error = 'رابط الفيديو ليس رابط تشغيل مباشر مدعوماً من مشغّل شغف.';
-        });
+    if (_initializing || !widget.isActive) return;
+    _initializing = true;
+    try {
+      final youtubeId = widget.video.youtubeId;
+      final uri = Uri.tryParse(widget.video.videoUrl);
+      final isDirectVideo = uri != null &&
+          uri.scheme == 'https' &&
+          RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)$', caseSensitive: false).hasMatch(uri.path);
+      if (youtubeId == null && !isDirectVideo) {
+        if (mounted) {
+          setState(() {
+            loading = false;
+            error = 'رابط الفيديو ليس رابط تشغيل مباشر مدعوماً من مشغّل شغف.';
+          });
+        }
+        return;
       }
-      return;
-    }
-    if (youtubeId != null) {
-      try {
+      if (youtubeId != null) {
         final nextYoutube = YoutubePlayerController(
           initialVideoId: youtubeId,
           flags: const YoutubePlayerFlags(autoPlay: true, enableCaption: true),
         );
-        if (!mounted) { nextYoutube.dispose(); return; }
+        if (!mounted || !widget.isActive) {
+          nextYoutube.dispose();
+          return;
+        }
         setState(() { youtubeController = nextYoutube; loading = false; });
-      } catch (_) {
-        if (mounted) setState(() { loading = false; error = 'تعذّر فتح فيديو YouTube.'; });
+        return;
       }
-      return;
-    }
-    final next = VideoPlayerController.networkUrl(uri!);
-    try {
-      await next.initialize().timeout(const Duration(seconds: 25));
-      await next.setLooping(false);
-      await next.setVolume(1.0);
-      await next.play();
-      if (!mounted) { await next.dispose(); return; }
-      setState(() { controller = next; loading = false; });
-    } catch (_) {
-      await next.dispose();
-      if (mounted) setState(() { loading = false; error = 'تعذّر تحميل الفيديو. تحقق من اتصال الإنترنت وحاول مجدداً.'; });
+
+      final next = VideoPlayerController.networkUrl(uri!);
+      try {
+        await next.initialize().timeout(const Duration(seconds: 25));
+        await next.setLooping(false);
+        await next.setVolume(1.0);
+        if (!mounted || !widget.isActive) {
+          await next.dispose();
+          return;
+        }
+        await next.play();
+        if (!mounted || !widget.isActive) {
+          await next.pause();
+          await next.dispose();
+          return;
+        }
+        setState(() { controller = next; loading = false; });
+      } catch (_) {
+        await next.dispose();
+        if (mounted) {
+          setState(() {
+            loading = false;
+            error = 'تعذّر تحميل الفيديو. تحقق من اتصال الإنترنت وحاول مجدداً.';
+          });
+        }
+      }
+    } finally {
+      _initializing = false;
     }
   }
 
