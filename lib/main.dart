@@ -614,7 +614,7 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.auto_stories_rounded), label: 'المعرفة'),
           NavigationDestination(icon: Icon(Icons.science_rounded), label: 'المختبر'),
           NavigationDestination(icon: Icon(Icons.bolt_rounded), label: 'تحدي اليوم'),
-          NavigationDestination(icon: Icon(Icons.bookmark_rounded), label: 'محفوظاتي'),
+          NavigationDestination(icon: Icon(Icons.emoji_events_rounded), label: 'إنجازاتي'),
           NavigationDestination(icon: Icon(Icons.person_rounded), label: 'حسابي'),
         ]),
     ),
