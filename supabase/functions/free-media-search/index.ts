@@ -118,7 +118,132 @@ async function nasa(q: string): Promise<Video[]> {
   return results.filter((v): v is Video => v !== null);
 }
 
+async function libraryOfCongress(q: string): Promise<Video[]> {
+  // Public JSON API; no API key. Only return items with a directly playable MP4 derivative.
+  const searchUrl = new URL("https://www.loc.gov/film-and-videos/");
+  searchUrl.search = new URLSearchParams({ q, fo: "json", at: "results", c: "6" }).toString();
+  const searchData = await requestJson(searchUrl.toString());
+  const records = Array.isArray(searchData?.results) ? searchData.results : [];
+  const results = await Promise.all(records.slice(0, 4).map(async (record: any) => {
+    const title = clean(record?.title, 180);
+    const description = clean(record?.description, 600);
+    const itemId = clean(record?.id, 500);
+    if (!title || !itemId || unsafe(title + " " + description)) return null;
+    try {
+      const itemUrl = new URL(itemId.startsWith("http") ? itemId : "https://www.loc.gov" + itemId);
+      itemUrl.protocol = "https:";
+      itemUrl.search = new URLSearchParams({ fo: "json", at: "resources" }).toString();
+      const detail = await requestJson(itemUrl.toString());
+      const resources = Array.isArray(detail?.resources) ? detail.resources : [];
+      let videoUrl = "";
+      let thumbnail = clean(record?.image, 1000);
+      for (const resource of resources) {
+        if (resource?.rights_restricted === true || resource?.download_restricted === true) continue;
+        const candidates: unknown[] = [];
+        const visit = (value: any, depth = 0) => {
+          if (depth > 5 || value == null) return;
+          if (typeof value === "string") {
+            if (value.startsWith("https://") && /\.mp4(?:$|\?)/i.test(value)) candidates.push(value);
+            return;
+          }
+          if (Array.isArray(value)) { for (const entry of value.slice(0, 30)) visit(entry, depth + 1); return; }
+          if (typeof value === "object") {
+            for (const [key, child] of Object.entries(value)) {
+              if (["video_stream", "video", "download", "filename", "derivativeUrl", "files"].includes(key)) visit(child, depth + 1);
+            }
+          }
+        };
+        visit(resource);
+        if (candidates.length) { videoUrl = String(candidates[0]); break; }
+        if (!thumbnail) thumbnail = clean(resource?.thumbnail_url ?? resource?.image, 1000);
+      }
+      if (!videoUrl) return null;
+      return {
+        title, description, category: "التاريخ والثقافة والوثائقيات",
+        thumbnail: thumbnail.startsWith("https://") ? thumbnail : "",
+        videoUrl, source: "Library of Congress",
+      } as Video;
+    } catch { return null; }
+  }));
+  return results.filter((v): v is Video => v !== null);
+}
+
 async function peertube(q: string): Promise<Video[]> {
+  // Search one established public PeerTube instance; do not crawl unknown instances.
+  const url = new URL("https://diode.zone/api/v1/search/videos");
+  url.search = new URLSearchParams({ search: q, nsfw: "false", nsfwFlagsExcluded: "1", include: "8", count: "8", sort: "-match" }).toString();
+  const data = await requestJson(url.toString());
+  const videos = Array.isArray(data?.data) ? data.data : [];
+  return videos.flatMap((item: any) => {
+    const title = clean(item?.name, 180);
+    const description = clean(item?.description, 600);
+    const videoUrl = clean(item?.files?.find((f: any) => f?.fileUrl)?.fileUrl ?? item?.url, 1000);
+    const thumbnail = clean(item?.thumbnailPath, 1000);
+    if (!title || item?.nsfw === true || Number(item?.nsfwFlags ?? 0) !== 0 || unsafe(title + " " + description) || !videoUrl.startsWith("https://")) return [];
+    return [{
+      title, description, category: "فيديوهات مجتمعية",
+      thumbnail: thumbnail.startsWith("https://") ? thumbnail : "",
+      videoUrl, source: "PeerTube",
+    }];
+  });
+}
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  try {
+    const body = await request.json().catch(() => ({}));
+    const q = typeof body?.q === "string" ? body.q.trim().slice(0, 100) : "";
+    if (q.length < 2 || unsafe(q)) return json({ items: [], source: "free-sources", sourceStatus: [] });
+
+    // Ordered fallback: use the first source that has useful results, then
+    // continue down the list only until we have enough options.
+    const providers = [
+      { name: "NASA", search: nasa },
+      { name: "Wikimedia Commons", search: wikimedia },
+      { name: "Internet Archive", search: internetArchive },
+      { name: "Library of Congress", search: libraryOfCongress },
+    ];
+    const items: Video[] = [];
+    const sourceStatus: Array<{ source: string; status: string; count: number }> = [];
+    for (const provider of providers) {
+      try {
+        const found = await provider.search(q);
+        items.push(...found);
+        sourceStatus.push({
+          source: provider.name,
+          status: found.length > 0 ? "available" : "no_results",
+          count: found.length,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        const limited = message.includes("429");
+        sourceStatus.push({
+          source: provider.name,
+          status: limited ? "rate_limited" : "unavailable",
+          count: 0,
+        });
+      }
+      if (items.length >= 12) break;
+    }
+    const unique = new Map<string, Video>();
+    for (const item of items) {
+      if (!unique.has(item.videoUrl)) unique.set(item.videoUrl, item);
+    }
+    const output = [...unique.values()].slice(0, 20).map((item) => ({
+      ...item, reviewedByShaghaf: false,
+    }));
+    return json({
+      items: output,
+      source: "free-sources",
+      sourceStatus,
+      reviewedByShaghaf: false,
+    });
+  } catch {
+    return json({ error: "Free media discovery failed", items: [], sourceStatus: [] }, 200);
+  }
+});
+
   // Search one established public PeerTube instance; do not crawl unknown instances.
   const url = new URL("https://diode.zone/api/v1/search/videos");
   url.search = new URLSearchParams({ search: q, nsfw: "false", nsfwFlagsExcluded: "1", include: "8", count: "8", sort: "-match" }).toString();
