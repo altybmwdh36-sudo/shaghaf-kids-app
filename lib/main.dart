@@ -381,7 +381,7 @@ class _HomeScreenState extends State<HomeScreen> {
             unawaited(_showBlockedSearchWarning());
             return;
           }
-          setState(() => tab = 1);
+          setState(() => tab = 0);
         }
       },
     );
@@ -495,30 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ));
   }
 
-  @override
-  Widget build(BuildContext context) => Directionality(
-    textDirection: TextDirection.rtl,
-    child: Scaffold(
-      appBar: AppBar(
-        flexibleSpace: Container(decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft,
-            colors: [Color(0xFF10245C), Color(0xFF1746B5), Color(0xFF294DA8)]))),
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('✦ شَغَف ✦', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: Color(0xFFFFD166))),
-          Text('أهلاً ${widget.memberName}  •  المشتركون: $_subscriberCount', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70)),
-        ]),
-        actions: [
-          IconButton(tooltip: 'تسجيل الخروج', onPressed: widget.onLogout,
-            icon: const Icon(Icons.logout_rounded)),
-        ],
-      ),
-      body: tab == 1 ? MediaHubScreen(initialQuery: query)
-        : tab == 2 ? const ShaghafLabScreen()
-        : tab == 3 ? const DailyChallengeScreen()
-        : tab == 4 ? ShaghafProgressScreen(favorites: favorites, history: history)
-        : tab == 5 ? MemberSettingsScreen(memberName: widget.memberName,
-            onNameChanged: widget.onNameChanged, onLogout: widget.onLogout)
-        : Column(children: [
+  Widget _buildLearningHome() => Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(14,14,14,8),
           child: Row(children: [
             Expanded(child: TextField(
@@ -528,7 +505,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   unawaited(_showBlockedSearchWarning());
                   return;
                 }
-                setState(() { query = v.trim(); tab = 1; });
+                setState(() { query = v.trim(); tab = 0; });
               },
               onChanged: (v) => setState(() => query = v),
               decoration: InputDecoration(hintText: 'ابحث بالكتابة أو اضغط الميكروفون...',
@@ -576,16 +553,69 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: fav ? Colors.red : null)),
                   onTap: () => openItem(item)));
             })),
-      ]),
-      bottomNavigationBar: NavigationBar(labelBehavior: NavigationDestinationLabelBehavior.alwaysShow, selectedIndex: tab,
+      ]);
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.rtl,
+    child: Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF17233A),
+        surfaceTintColor: Colors.white,
+        elevation: 0,
+        toolbarHeight: 66,
+        titleSpacing: 14,
+        title: Row(children: [
+          Container(
+            width: 38, height: 38,
+            decoration: BoxDecoration(
+              color: const Color(0xFF17233A),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            alignment: Alignment.center,
+            child: const Text('ش', style: TextStyle(
+              color: Color(0xFFFFC857), fontSize: 25, fontWeight: FontWeight.w900)),
+          ),
+          const SizedBox(width: 9),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            const Text('شَغَف', style: TextStyle(
+              color: Color(0xFF17233A), fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: .5)),
+            Text('أهلاً ${widget.memberName} • $_subscriberCount مشترك',
+              style: const TextStyle(color: Color(0xFF667085), fontSize: 11, fontWeight: FontWeight.w600)),
+          ]),
+        ]),
+        actions: [
+          IconButton(tooltip: 'الرئيسية والفيديوهات', onPressed: () => setState(() => tab = 0),
+            icon: const Icon(Icons.search_rounded)),
+          IconButton(tooltip: 'تسجيل الخروج', onPressed: widget.onLogout,
+            icon: const Icon(Icons.logout_rounded)),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: tab == 0 ? MediaHubScreen(initialQuery: query)
+        : tab == 1 ? _buildLearningHome()
+        : tab == 2 ? const ShaghafLabScreen()
+        : tab == 3 ? const DailyChallengeScreen()
+        : tab == 4 ? ShaghafProgressScreen(favorites: favorites, history: history)
+        : tab == 5 ? MemberSettingsScreen(memberName: widget.memberName,
+            onNameChanged: widget.onNameChanged, onLogout: widget.onLogout)
+        : const SizedBox.shrink(),
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        elevation: 8,
+        height: 70,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        selectedIndex: tab,
         onDestinationSelected: (v) => setState(() => tab = v),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_rounded), label: 'الرئيسية'),
-          NavigationDestination(icon: Icon(Icons.explore_rounded), label: 'اكتشف'),
+          NavigationDestination(icon: Icon(Icons.auto_stories_rounded), label: 'المعرفة'),
           NavigationDestination(icon: Icon(Icons.science_rounded), label: 'المختبر'),
           NavigationDestination(icon: Icon(Icons.bolt_rounded), label: 'تحدي اليوم'),
           NavigationDestination(icon: Icon(Icons.emoji_events_rounded), label: 'إنجازاتي'),
-          NavigationDestination(icon: Icon(Icons.settings_rounded), label: 'الإعدادات'),
+          NavigationDestination(icon: Icon(Icons.person_rounded), label: 'حسابي'),
         ]),
     ),
   );
