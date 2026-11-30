@@ -7,7 +7,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-type Section = { category: string; terms: string; nasa?: string };
+type Section = { category: string; terms: string; nasa?: string; dailyTrend?: boolean };
 const SECTIONS: Record<string, Section> = {
   "القرآن الكريم": { category: "القرآن الكريم", terms: "Quran recitation tajweed memorization hifz Quran for children adults" },
   "تحفيظ القرآن والتجويد": { category: "تحفيظ القرآن والتجويد", terms: "Quran memorization hifz tajweed revision recitation children adults" },
@@ -67,7 +67,7 @@ const SECTIONS: Record<string, Section> = {
   "الصحة والتوعية العامة": { category: "الصحة والتوعية العامة", terms: "public health education hygiene wellness science awareness" },
   "تعليم المهارات المنزلية": { category: "تعليم المهارات المنزلية", terms: "household skills home organization cleaning safety educational" },
   "الأخبار اليومية الموثوقة": { category: "الأخبار اليومية الموثوقة", terms: "trusted educational news science discoveries current events explainers" },
-  "ترندات اليوم المفيدة": { category: "ترندات اليوم المفيدة", terms: "useful educational trends science technology learning discoveries" },
+  "ترندات اليوم المفيدة": { category: "ترندات اليوم المفيدة", terms: "ترندات عربية اليوم موضوعات رائجة مفيدة مقاطع عربية عادية ثقافة مجتمع مواهب مبادرات إنجازات رياضة مسابقات برامج عائلية أخبار خفيفة تقنية علوم تعليم useful Arabic trends daily popular topics culture society talents community initiatives achievements sports competitions family friendly shows technology science education", dailyTrend: true },
   "التطوع وخدمة المجتمع": { category: "التطوع وخدمة المجتمع", terms: "volunteering community service social responsibility youth projects" },
   "قصص النجاح الملهمة": { category: "قصص النجاح الملهمة", terms: "inspiring success stories inventors scientists educational biographies" },
   "الثقافة العامة": { category: "الثقافة العامة", terms: "general knowledge educational facts explainers world knowledge" },
@@ -161,7 +161,7 @@ function isApprovedMediaHost(rawUrl: string): boolean {
   } catch { return false; }
 }
 
-async function geminiVideoCheck(videoUrl: string, title: string, description: string): Promise<GeminiDecision> {
+async function geminiVideoCheck(videoUrl: string, title: string, description: string, candidateCategory: string): Promise<GeminiDecision> {
   const apiKey = Deno.env.get("GEMINI_API_KEY");
   if (!apiKey) throw new Error("GEMINI_API_KEY is not configured");
   if (!isApprovedMediaHost(videoUrl)) throw new Error("Video source is not eligible for automated media inspection");
@@ -233,10 +233,10 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
       throw new Error("Only clearly processed videos up to 10 minutes qualify for automatic publication");
     }
 
-    const prompt = `أنت مدقق سلامة محتوى لمنصة تعليمية موجهة للأطفال واليافعين. افحص الفيديو المرفق بالصورة والصوت معاً، وليس العنوان فقط. العنوان: ${title}. الوصف: ${description.slice(0, 1200)}.
-قيّم وجود: محتوى جنسي أو تعرٍ أو إيحاءات، عنف صادم أو دموي، تنمر أو كراهية أو تحرش، ألفاظ بذيئة، تحديات خطرة أو تعليم إيذاء، ترويج مخدرات أو تدخين أو كحول أو مقامرة، احتيال أو روابط مضللة، أو محتوى غير مناسب للعمر. قيّم أيضاً هل المحتوى تعليمي/ترفيهي هادف ومناسب للفئة العمرية 13-17.
+    const prompt = `أنت مدقق سلامة وملاءمة محتوى لمنصة شغف الموجهة للأطفال واليافعين. القسم المطلوب: ${candidateCategory}. افحص الفيديو المرفق بالصورة والصوت معاً، وليس العنوان فقط. العنوان: ${title}. الوصف: ${description.slice(0, 1200)}.
+تحقق أولاً من أن محتوى الفيديو يطابق القسم المطلوب فعلياً، وليس العنوان فقط. قيّم وجود: محتوى جنسي أو تعرٍ أو إيحاءات أو رقص فاضح أو قصص استغلال أو علاقات محرمة، عنف صادم أو دموي، تنمر أو كراهية أو تحرش، ألفاظ بذيئة، تحديات خطرة أو تعليم إيذاء، ترويج مخدرات أو تدخين أو كحول أو مقامرة، احتيال أو روابط مضللة، أو محتوى غير مناسب للعمر. قيّم أيضاً هل المحتوى هادف أو ترفيهي محترم ومناسب للفئة العمرية.
 لا تفترض أن المحتوى آمن إذا تعذر فهم جزء من الصوت أو الصورة، أو كانت الجودة ضعيفة، أو لم يكن الفيديو واضحاً. لا تعتبر موضوعات الطبخ والخياطة والعلوم والقرآن والدين والطب والتعليم مخالفة لمجرد موضوعها.
-أعد JSON فقط بالشكل: {"safe":boolean,"confidence":number,"suitability_score":number,"concerns":string[],"explanation":string}. safe=true فقط إذا لم يظهر أي محتوى محظور أو خطر وكان الفيديو واضحاً. suitability_score درجة من 0 إلى 100 لمدى فائدة الفيديو وملاءمته وجودته للفئة المستهدفة. لا تمنح درجة مرتفعة لمجرد أن العنوان مناسب. confidence بين 0 و1. عند أي شك في السلامة اجعل safe=false وأضف سبباً.`;
+أعد JSON فقط بالشكل: {"safe":boolean,"category_match":boolean,"confidence":number,"suitability_score":number,"concerns":string[],"explanation":string}. safe=true فقط إذا لم يظهر أي محتوى محظور أو خطر وكان الفيديو واضحاً. suitability_score درجة من 0 إلى 100 لمدى فائدة الفيديو وملاءمته وجودته للفئة المستهدفة. لا تمنح درجة مرتفعة لمجرد أن العنوان مناسب. confidence بين 0 و1. عند أي شك في السلامة اجعل safe=false وأضف سبباً.`;
 
     const analysis = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -260,8 +260,9 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
     const parsed = JSON.parse(answer);
     const confidence = Number(parsed.confidence);
     const suitabilityScore = Number(parsed.suitability_score);
+    const categoryMatch = parsed.category_match === true;
     if (typeof parsed.safe !== "boolean" || !Number.isFinite(confidence) || confidence < 0 || confidence > 1 ||
-        !Number.isFinite(suitabilityScore) || suitabilityScore < 0 || suitabilityScore > 100 ||
+        !Number.isFinite(suitabilityScore) || suitabilityScore < 0 || suitabilityScore > 100 || typeof parsed.category_match !== "boolean" ||
         !Array.isArray(parsed.concerns) || typeof parsed.explanation !== "string") {
       throw new Error("Gemini returned an invalid moderation decision");
     }
@@ -269,6 +270,7 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
       safe: parsed.safe,
       confidence: Math.max(0, Math.min(1, confidence)),
       suitabilityScore: Math.max(0, Math.min(100, suitabilityScore)),
+      categoryMatch,
       concerns: parsed.concerns.map((v: unknown) => clean(v, 160)).filter(Boolean).slice(0, 12),
       explanation: clean(parsed.explanation, 700),
     };
@@ -348,8 +350,8 @@ Deno.serve(async (req) => {
   let youtubeQuotaExhausted = false;
   // Treat category terms as keywords, not one exact phrase.
   function sourceKeywords(terms: string): string[] {
-    return [...new Set(terms.toLowerCase().split(/[^a-z0-9]+/).filter((word) =>
-      word.length >= 3 && !["and", "the", "for", "with", "from", "educational", "lessons", "beginner"].includes(word)))].slice(0, 4);
+    return [...new Set(terms.toLowerCase().split(/[^a-z0-9\u0600-\u06ff]+/).filter((word) =>
+      word.length >= 3 && !["and", "the", "for", "with", "from", "educational", "lessons", "beginner", "اليوم", "مفيد", "مفيدة", "عربية", "عربي"].includes(word)))].slice(0, 6);
   }
 
   async function saveCandidate(candidate: {
@@ -386,12 +388,12 @@ Deno.serve(async (req) => {
     const categoryEligible = Object.prototype.hasOwnProperty.call(SECTIONS, candidate.category);
     if (!metadataFlagged && categoryEligible && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
       try {
-        const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description);
+        const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description, candidate.category);
         moderationProvider = "Google Gemini API (gemini-2.5-flash-lite)";
         moderationCheckedAt = new Date().toISOString();
-        moderationResult = { ...decision, decision: decision.safe && decision.suitabilityScore >= 68 && decision.confidence >= 0.80 &&
+        moderationResult = { ...decision, decision: decision.safe && decision.categoryMatch && decision.suitabilityScore >= 68 && decision.confidence >= 0.80 &&
           decision.concerns.length === 0 ? "auto_approved" : "review" };
-        if (categoryEligible && decision.safe && decision.suitabilityScore >= 68 &&
+        if (categoryEligible && decision.safe && decision.categoryMatch && decision.suitabilityScore >= 68 &&
             decision.confidence >= 0.80 && decision.concerns.length === 0) {
           status = "published";
         }
@@ -451,7 +453,7 @@ Deno.serve(async (req) => {
           key: youtubeKey, part: "snippet", type: "video",
           q: section.terms, maxResults: String(Math.min(maxPerSection, 5)),
           safeSearch: "strict", videoEmbeddable: "true",
-          relevanceLanguage: "ar", regionCode: "YE", order: "relevance",
+          relevanceLanguage: "ar", regionCode: "YE", order: section.dailyTrend ? "date" : "relevance",
         }).toString();
         discoveryStats.youtube.queries++;
         const found = await getJson(search);
