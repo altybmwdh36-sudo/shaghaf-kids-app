@@ -41,6 +41,22 @@ jobs:
         with:
           version: 2.58.5
 
+      - name: Sync optional free AI fallback keys
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          args=()
+          [ -z "$GROQ_API_KEY" ] || args+=("GROQ_API_KEY=$GROQ_API_KEY")
+          [ -z "$OPENROUTER_API_KEY" ] || args+=("OPENROUTER_API_KEY=$OPENROUTER_API_KEY")
+          if [ "${#args[@]}" -gt 0 ]; then
+            supabase secrets set "${args[@]}" --project-ref xdkrvwjkaazaybppxtzc
+            echo "Optional free AI fallback keys synchronized."
+          else
+            echo "No optional AI fallback keys configured; existing providers remain unchanged."
+          fi
+
       - name: Disable in-app administrator permissions
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
