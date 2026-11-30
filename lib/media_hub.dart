@@ -42,10 +42,9 @@ bool _isSupportedPlaybackUrl(String value) {
   if (YoutubePlayer.convertUrlToId(normalized) != null) return true;
   final uri = Uri.tryParse(normalized);
   if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
-  return RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)
+  return RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)$', caseSensitive: false)
       .hasMatch(uri.path);
 }
-
 class VideoLibraryScreen extends StatefulWidget {
   const VideoLibraryScreen({super.key, this.initialQuery = ''});
   final String initialQuery;
