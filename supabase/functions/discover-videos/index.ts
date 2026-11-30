@@ -503,7 +503,9 @@ Deno.serve(async (req) => {
       const u = new URL("https://commons.wikimedia.org/w/api.php");
       u.searchParams.set("action", "query"); u.searchParams.set("format", "json");
       u.searchParams.set("generator", "search");
-      const keywords = sourceKeywords(section.terms);\n      const commonsQuery = keywords.length ? keywords.join(" OR ") : "educational";\n      u.searchParams.set("gsrsearch", `filetype:video (${commonsQuery})`);
+      const keywords = sourceKeywords(section.terms);
+      const commonsQuery = keywords.length ? keywords.join(" OR ") : "educational";
+      u.searchParams.set("gsrsearch", `filetype:video (${commonsQuery})`);
       u.searchParams.set("gsrnamespace", "6"); u.searchParams.set("gsrlimit", String(maxPerSection));
       u.searchParams.set("prop", "imageinfo"); u.searchParams.set("iiprop", "url|mime|extmetadata");
       u.searchParams.set("iiextmetadatafilter", "LicenseShortName|LicenseUrl|Artist|Credit|AttributionRequired|Restrictions|ImageDescription");
