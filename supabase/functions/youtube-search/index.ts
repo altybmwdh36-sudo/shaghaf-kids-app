@@ -55,7 +55,9 @@ Deno.serve(async (request) => {
     const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
     if (!response.ok) {
       const detail = (await response.text().catch(() => "")).slice(0, 200);
-      if (response.status === 429) {
+      const quotaExceeded = response.status === 429 ||
+        (response.status === 403 && /quotaExceeded|quota exceeded/i.test(detail));
+      if (quotaExceeded) {
         // YouTube quota resets at midnight Pacific Time. Tell the app when to retry,
         // so it can use free sources now and automatically return to YouTube later.
         const parts = new Intl.DateTimeFormat("en-US", {
