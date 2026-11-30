@@ -368,11 +368,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return json({ error: "This search is not allowed", items: [] }, 400);
     }
 
+    const diagnosticMode = body?.diagnostic === true;
     const searchQuery = providerQuery(q);
     const cacheKey = await queryHash(normalize(searchQuery));
-    const cached = await readSearchCache(cacheKey);
-    if (cached && Array.isArray(cached.items)) {
-      return json({ ...cached, cache: "hit" });
+    // Diagnostic runs always query live providers; never reuse cached results.
+    if (!diagnosticMode) {
+      const cached = await readSearchCache(cacheKey);
+      if (cached && Array.isArray(cached.items)) {
+        return json({ ...cached, cache: "hit" });
+      }
     }
     const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress", "PeerTube", "Pexels", "Pixabay"];
     const providers = await Promise.allSettled([
@@ -411,9 +415,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
       sourcesChecked: sourceNames,
       sourceDiagnostics,
       reviewed: false,
-      cache: "miss",
+      diagnosticMode,
+      moderationApplied: false,
+      cache: diagnosticMode ? "bypassed-for-live-diagnostic" : "miss",
     };
-    if (payload.items.length > 0) await writeSearchCache(cacheKey, normalize(searchQuery), payload);
+    if (!diagnosticMode && payload.items.length > 0) {
+      await writeSearchCache(cacheKey, normalize(searchQuery), payload);
+    }
     return json(payload);
   } catch {
     return json({ error: "Free media search failed", items: [] }, 200);
