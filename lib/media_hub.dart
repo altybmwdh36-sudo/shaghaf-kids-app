@@ -349,6 +349,42 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     }
   }
 
+  // Ordered failover: try the quota-limited YouTube source first, then free public sources.
+  // External results remain clearly labeled as unreviewed suggestions.
+  Future<List<ShaghafVideo>> _fetchExternalSuggestions(String searchTerm) async {
+    final youtube = await _fetchYouTubeFallback(searchTerm);
+    if (youtube.isNotEmpty || !shaghafBackendReady) return youtube;
+    try {
+      final response = await Supabase.instance.client.functions.invoke(
+        'free-media-search',
+        body: <String, dynamic>{'q': searchTerm.trim().isEmpty
+            ? 'علوم وفضاء وتعليم للأطفال'
+            : searchTerm.trim()},
+      );
+      final payload = response.data;
+      if (payload is! Map || payload['items'] is! List) return <ShaghafVideo>[];
+      final rawItems = payload['items'] as List;
+      return rawItems.map<ShaghafVideo>((item) {
+        final data = Map<String, dynamic>.from(item as Map);
+        return ShaghafVideo(
+          title: (data['title'] ?? '').toString().trim(),
+          description: (data['description'] ?? '').toString().trim(),
+          category: (data['category'] ?? 'محتوى مفتوح').toString(),
+          thumbnail: (data['thumbnail'] ?? '').toString(),
+          videoUrl: (data['videoUrl'] ?? '').toString().trim(),
+          sourceName: '${(data['source'] ?? 'مصدر مجاني').toString()} • مقترح خارجي غير معتمد من شغف',
+        );
+      }).where((video) => video.title.isNotEmpty &&
+          video.videoUrl.startsWith('https://') &&
+          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
+          (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
+              RegExp(r'\\.(mp4|m4v|webm|ogv)(?:$|\\?)', caseSensitive: false).hasMatch(video.videoUrl))).toList();
+    } catch (_) {
+      // A free-source outage must not interrupt the Shaghaf app.
+      return <ShaghafVideo>[];
+    }
+  }
+
   // Members search only videos that have passed Shaghaf's admin review.
   Future<void> searchYouTube(String searchTerm) async {
     final term = searchTerm.trim();
@@ -387,7 +423,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://') &&
           !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
-      final suggestions = found.isEmpty ? await _fetchYouTubeFallback(term) : <ShaghafVideo>[];
+      final suggestions = found.isEmpty ? await _fetchExternalSuggestions(term) : <ShaghafVideo>[];
       if (mounted) setState(() {
         remoteVideos = found.isNotEmpty ? found : suggestions;
         isYouTubeSearch = found.isEmpty && suggestions.isNotEmpty;
@@ -400,7 +436,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               : 'لا توجد نتائج منشورة أو مقترحات متاحة لهذا البحث حالياً.';
       });
     } catch (e) {
-      final suggestions = await _fetchYouTubeFallback(term);
+      final suggestions = await _fetchExternalSuggestions(term);
       if (mounted) setState(() {
         remoteVideos = suggestions;
         isYouTubeSearch = suggestions.isNotEmpty;
@@ -500,7 +536,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       // available do we show separately labeled external YouTube suggestions.
       final items = libraryItems.where((v) => !_recentFeedUrls.contains(v.videoUrl)).toList();
       final suggestions = items.isEmpty && !loadMore
-          ? await _fetchYouTubeFallback(query)
+          ? await _fetchExternalSuggestions(query)
           : <ShaghafVideo>[];
 
       if (mounted) {
@@ -519,7 +555,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         });
       }
     } catch (e) {
-      final suggestions = await _fetchYouTubeFallback(query);
+      final suggestions = await _fetchExternalSuggestions(query);
       if (suggestions.isNotEmpty && mounted) {
         setState(() {
           remoteVideos = suggestions;
