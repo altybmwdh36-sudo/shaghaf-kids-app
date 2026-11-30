@@ -539,11 +539,44 @@ Deno.serve(async (req) => {
       skipped.push({ title: section.category, reason: `Wikimedia Commons: ${e instanceof Error ? e.message : "تعذر البحث"}` });
     }
 
-    // Internet Archive: only direct MP4 files with an explicit approved license.
+    // Internet Archive: search broad keyword groups, then require explicit reuse rights.
     try {
       const q = new URL("https://archive.org/advancedsearch.php");
-      const archiveKeywords = sourceKeywords(section.terms);\n      const archiveTerms = archiveKeywords.length ? archiveKeywords.join(" OR ") : "education";\n      q.searchParams.set("q", `mediatype:movies AND (title:(${archiveTerms}) OR description:(${archiveTerms}))`);\n"),
-          category: section.category, url: direct, source: "Internet Archive", licenseApproved: true,
+      const archiveKeywords = sourceKeywords(section.terms);
+      const archiveTerms = archiveKeywords.length ? archiveKeywords.join(" OR ") : "education";
+      q.searchParams.set("q", `mediatype:movies AND (title:(${archiveTerms}) OR description:(${archiveTerms}))`);
+      q.searchParams.append("fl[]", "identifier");
+      q.searchParams.append("fl[]", "title");
+      q.searchParams.append("fl[]", "description");
+      q.searchParams.append("fl[]", "creator");
+      q.searchParams.append("fl[]", "licenseurl");
+      q.searchParams.set("rows", String(maxPerSection));
+      q.searchParams.set("output", "json");
+      const result = await getJson(q);
+      for (const doc of result?.response?.docs ?? []) {
+        const identifier = clean(doc.identifier, 120);
+        const licenseUrl = clean(doc.licenseurl, 500);
+        if (!/creativecommons\\.org\\/(licenses\\/by(-sa)?\\/4\\.0|publicdomain\\/zero\\/1\\.0)/i.test(licenseUrl)) continue;
+        if (!/^[a-zA-Z0-9._-]+$/.test(identifier)) continue;
+        const metaUrl = new URL(`https://archive.org/metadata/${identifier}`);
+        const meta = await getJson(metaUrl);
+        const files = Array.isArray(meta?.files) ? meta.files as Array<Record<string, unknown>> : [];
+        const mp4 = files.find((file) => clean(file.name, 300).toLowerCase().endsWith(".mp4") &&
+          !String(file.name).includes("/") && String(file.source ?? "") !== "metadata");
+        if (!mp4) continue;
+        const direct = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(String(mp4.name))}`;
+        await saveCandidate({
+          title: clean(doc.title, 180),
+          description: [
+            clean(doc.description, 1200),
+            `المؤلف: ${clean(doc.creator, 250)}`,
+            `الرخصة: ${licenseUrl}`,
+            `صفحة المصدر: https://archive.org/details/${identifier}`,
+          ].filter(Boolean).join("\n"),
+          category: section.category,
+          url: direct,
+          source: "Internet Archive",
+          licenseApproved: true,
         });
       }
     } catch (e) {
