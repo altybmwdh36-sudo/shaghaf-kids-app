@@ -145,6 +145,7 @@ async function getJson(url: URL, userAgent = "ShaghafKidsApp/1.0 (educational di
 
 type GeminiDecision = {
   safe: boolean;
+  categoryMatch: boolean;
   confidence: number;
   suitabilityScore: number;
   concerns: string[];
