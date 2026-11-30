@@ -397,7 +397,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             video.videoUrl.startsWith('https://') &&
             !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
             (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
-                RegExp(r'\\.(mp4|m4v|webm|ogv)(?:$|\\?)', caseSensitive: false).hasMatch(video.videoUrl))).toList();
+                RegExp(r'\.(mp4|m4v|webm|ogv)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl))).toList();
       }
     } catch (_) {
       // Free providers can fail independently; continue to cache/optional fallback.
