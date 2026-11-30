@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/free-media-search/**"
+      - "supabase/migrations/202611300006_free_media_search_cache.sql"
       - ".github/workflows/deploy-free-media-search.yml"
   workflow_dispatch:
 
@@ -28,10 +29,42 @@ jobs:
         uses: supabase/setup-cli@v1
         with:
           version: 2.58.5
+      - name: Apply private search cache migration
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload="$(jq -n --arg query "$(cat supabase/migrations/202611300006_free_media_search_cache.sql)" '{query: $query}')"
+          response_file="$(mktemp)"
+          status="$(curl -sS -o "$response_file" -w "%{http_code}" \\
+            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \\
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \\
+            -H "Content-Type: application/json" \\
+            --data-binary "$payload")"
+          if [ "$status" != "201" ]; then
+            cat "$response_file"
+            echo "::error::Could not apply the private cache migration (HTTP $status)."
+            exit 1
+          fi
+          echo "Private cache table is ready."
+      - name: Sync optional media provider keys
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          set -euo pipefail
+          args=()
+          [ -z "$PEXELS_API_KEY" ] || args+=("PEXELS_API_KEY=$PEXELS_API_KEY")
+          [ -z "$PIXABAY_API_KEY" ] || args+=("PIXABAY_API_KEY=$PIXABAY_API_KEY")
+          if [ "${#args[@]}" -gt 0 ]; then
+            supabase secrets set "${args[@]}" --project-ref xdkrvwjkaazaybppxtzc
+          else
+            echo "No optional Pexels/Pixabay keys configured; PeerTube and the four existing sources remain active."
+          fi
       - name: Deploy free media search
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase functions deploy free-media-search --project-ref xdkrvwjkaazaybppxtzc --yes
+        run: supabase functions deploy free-media-search --project-ref xdkrvwjkaazaybppxtzc --no-verify-jwt --yes
       - name: Smoke test free media endpoint
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -55,8 +88,8 @@ jobs:
             exit 1
           fi
           jq -e '.items | type == "array"' response.json >/dev/null
-          jq -e '.sourcesChecked | length == 4' response.json >/dev/null
-          jq -e '.sourceDiagnostics | length == 4' response.json >/dev/null
+          jq -e '.sourcesChecked | length == 7' response.json >/dev/null
+          jq -e '.sourceDiagnostics | length == 7' response.json >/dev/null
           item_count=$(jq '.items | length' response.json)
           successful_sources=$(jq '[.sourceDiagnostics[] | select(.status == "ok" and .results > 0)] | length' response.json)
           if [ "$item_count" -lt 1 ] || [ "$successful_sources" -lt 1 ]; then
