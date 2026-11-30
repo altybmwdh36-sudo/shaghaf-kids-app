@@ -1,5 +1,9 @@
 name: Deploy Shaghaf video discovery and search functions
 
+concurrency:
+  group: shaghaf-video-discovery
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
   schedule:
