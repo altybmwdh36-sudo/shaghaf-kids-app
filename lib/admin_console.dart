@@ -102,6 +102,24 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
     if (mounted) setState(() => authorized = false);
   }
 
+  static const bool _adminAccessFrozen = true;
+
+  Widget _frozenPanel() => const Center(
+    child: Padding(
+      padding: EdgeInsets.all(28),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.pause_circle_outline, size: 68, color: Colors.orange),
+        SizedBox(height: 14),
+        Text('صلاحيات المدير مجمّدة مؤقتاً',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        SizedBox(height: 8),
+        Text('لوحة الإدارة متوقفة مؤقتاً. المشاهدة والبحث للمستخدمين مستمران.',
+          textAlign: TextAlign.center),
+      ]),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Directionality(
     textDirection: TextDirection.rtl,
@@ -112,7 +130,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
         foregroundColor: Colors.white,
         actions: [if (authorized) IconButton(onPressed: signOut, tooltip: 'خروج المدير', icon: const Icon(Icons.logout))],
       ),
-      body: authorized
+      body: _adminAccessFrozen ? _frozenPanel() : authorized
         ? Column(children: [
             NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v),
               destinations: const [
