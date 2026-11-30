@@ -361,6 +361,11 @@ Deno.serve(async (req) => {
   // A YouTube daily-quota 429 applies to the whole API project. Stop calling it
   // for the remaining categories in this invocation; keep trying other sources.
   let youtubeQuotaExhausted = false;
+  // Treat category terms as keywords, not one exact phrase.
+  function sourceKeywords(terms: string): string[] {
+    return [...new Set(terms.toLowerCase().split(/[^a-z0-9]+/).filter((word) =>
+      word.length >= 3 && !["and", "the", "for", "with", "from", "educational", "lessons", "beginner"].includes(word)))].slice(0, 4);
+  }
 
   async function saveCandidate(candidate: {
     title: string; description: string; category: string; url: string;
@@ -438,7 +443,7 @@ Deno.serve(async (req) => {
     // YouTube search results are imported as pending candidates only: API metadata
     // and SafeSearch cannot inspect every frame/audio segment of the actual video.
     const youtubeKey = Deno.env.get("YOUTUBE_API_KEY");
-    if (youtubeKey && !youtubeQuotaExhausted) {
+    if (youtubeKey && !youtubeQuotaExhausted && !isScheduledRun) {
       try {
         const search = new URL("https://www.googleapis.com/youtube/v3/search");
         search.search = new URLSearchParams({
@@ -498,7 +503,7 @@ Deno.serve(async (req) => {
       const u = new URL("https://commons.wikimedia.org/w/api.php");
       u.searchParams.set("action", "query"); u.searchParams.set("format", "json");
       u.searchParams.set("generator", "search");
-      u.searchParams.set("gsrsearch", `filetype:video ${section.terms}`);
+      const keywords = sourceKeywords(section.terms);\n      const commonsQuery = keywords.length ? keywords.join(" OR ") : "educational";\n      u.searchParams.set("gsrsearch", `filetype:video (${commonsQuery})`);
       u.searchParams.set("gsrnamespace", "6"); u.searchParams.set("gsrlimit", String(maxPerSection));
       u.searchParams.set("prop", "imageinfo"); u.searchParams.set("iiprop", "url|mime|extmetadata");
       u.searchParams.set("iiextmetadatafilter", "LicenseShortName|LicenseUrl|Artist|Credit|AttributionRequired|Restrictions|ImageDescription");
@@ -537,27 +542,7 @@ Deno.serve(async (req) => {
     // Internet Archive: only direct MP4 files with an explicit approved license.
     try {
       const q = new URL("https://archive.org/advancedsearch.php");
-      q.searchParams.set("q", `mediatype:movies AND (title:"${section.terms.replace(/["\\]/g, " ")}" OR description:"${section.terms.replace(/["\\]/g, " ")}")`);
-      q.searchParams.set("fl[]", "identifier,title,description,creator,licenseurl");
-      q.searchParams.set("rows", String(maxPerSection)); q.searchParams.set("output", "json");
-      const result = await getJson(q);
-      for (const doc of result?.response?.docs ?? []) {
-        const identifier = clean(doc.identifier, 120);
-        const licenseUrl = clean(doc.licenseurl, 500);
-        if (!/creativecommons\.org\/(licenses\/by(-sa)?\/4\.0|publicdomain\/zero\/1\.0)/i.test(licenseUrl)) continue;
-        if (!/^[a-zA-Z0-9._-]+$/.test(identifier)) continue;
-        const metaUrl = new URL(`https://archive.org/metadata/${identifier}`);
-        const meta = await getJson(metaUrl);
-        const files = Array.isArray(meta?.files) ? meta.files as Array<Record<string, unknown>> : [];
-        const mp4 = files.find((f) => clean(f.name, 300).toLowerCase().endsWith(".mp4") &&
-          !String(f.name).includes("/") && String(f.source ?? "") !== "metadata");
-        if (!mp4) continue;
-        const direct = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(String(mp4.name))}`;
-        await saveCandidate({
-          title: clean(doc.title, 180), description: [
-            clean(doc.description, 1200), `المؤلف: ${clean(doc.creator, 250)}`,
-            `الرخصة: ${licenseUrl}`, `صفحة المصدر: https://archive.org/details/${identifier}`,
-          ].filter(Boolean).join("\n"),
+      const archiveKeywords = sourceKeywords(section.terms);\n      const archiveTerms = archiveKeywords.length ? archiveKeywords.join(" OR ") : "education";\n      q.searchParams.set("q", `mediatype:movies AND (title:(${archiveTerms}) OR description:(${archiveTerms}))`);\n"),
           category: section.category, url: direct, source: "Internet Archive", licenseApproved: true,
         });
       }
