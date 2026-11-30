@@ -17,8 +17,8 @@ const blockedTerms = [
   "مقاطع فاضحه", "صور فاضحه", "للكبار فقط", "دموي", "ذبح", "تعذيب", "احتيال", "نصب", "ربح مضمون",
 ];
 const normalize = (value: string) => value.toLowerCase().normalize("NFKC")
-  .replace(/[\\u064B-\\u065F\\u0670]/g, "").replace(/[أإآ]/g, "ا")
-  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\\s+/g, " ").trim();
+  .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا")
+  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\s+/g, " ").trim();
 const looksUnsafe = (value: string) => {
   const text = normalize(value);
   return blockedTerms.some((term) => text.includes(normalize(term)));
