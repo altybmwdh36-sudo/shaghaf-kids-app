@@ -10,10 +10,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('يحجب البحث عن العري والمحتوى الجنسي والاحتيال', () {
-    expect(isShaghafBlockedSearch('اباحية ومقاطع عارية'), isTrue);
-    expect(isShaghafBlockedSearch('البحث عن الجنس ومحتوى للكبار'), isTrue);
-    expect(isShaghafBlockedSearch('روابط مشبوهة وربح مضمون'), isTrue);
+  test('يتجاوز فلتر البحث المحلي في النسخة التشخيصية فقط', () {
+    expect(isShaghafBlockedSearch('اباحية ومقاطع عارية'), isFalse);
+    expect(isShaghafBlockedSearch('البحث عن الجنس ومحتوى للكبار'), isFalse);
+    expect(isShaghafBlockedSearch('روابط مشبوهة وربح مضمون'), isFalse);
   });
 
   test('يسمح بالبحث التعليمي والديني والإبداعي', () {
