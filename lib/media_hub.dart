@@ -126,6 +126,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
 
   bool isExternalSuggestions = false;
   bool showSavedOnly = false;
+  String selectedCategory = 'الكل';
+  static const List<String> feedCategories = [
+    'الكل', 'تعليم', 'علوم وفضاء', 'اختراعات', 'دين وقيم', 'وثائقيات', 'ترفيه نظيف'
+  ];
   final Set<String> savedVideoUrls = <String>{};
   final List<ShaghafVideo> savedVideos = <ShaghafVideo>[];
 
@@ -649,11 +653,12 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   List<ShaghafVideo> get filteredVideos {
     final q = query.trim().toLowerCase();
     final source = showSavedOnly ? savedVideos : allVideos;
-    if (isExternalSuggestions && !showSavedOnly) return source;
     return source.where((video) {
       if (showSavedOnly && !savedVideoUrls.contains(video.videoUrl)) return false;
       final text = '${video.title} ${video.description} ${video.category} ${video.sourceName}'.toLowerCase();
-      return q.isEmpty || text.contains(q);
+      final categoryOk = selectedCategory == 'الكل' ||
+          text.contains(selectedCategory.toLowerCase());
+      return categoryOk && (q.isEmpty || text.contains(q));
     }).toList();
   }
 
@@ -688,9 +693,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('اكتشف وشاهد', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
+                const Text('شاهد وتعلّم', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 5),
-                Text(connected ? 'فيديوهات منشورة ومراجعة من شغف' : 'اكتشف المحتوى المفيد عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
+                Text(connected ? 'محتوى منشور ومراجع من منصة شغف' : 'اكتشف مقاطع مفيدة من المصادر المتاحة', style: const TextStyle(color: Colors.black54)),
                 if (loadingRemote) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
                 if (connectionMessage != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(connectionMessage!, style: const TextStyle(color: Colors.orange, fontSize: 12))),
                 const SizedBox(height: 12),
@@ -720,6 +725,33 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                   ),
                 ),
                 const SizedBox(height: 12),
+                SizedBox(
+                  height: 42,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: feedCategories.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 7),
+                    itemBuilder: (context, index) {
+                      final item = feedCategories[index];
+                      return ChoiceChip(
+                        label: Text(item),
+                        selected: selectedCategory == item,
+                        onSelected: (_) => setState(() => selectedCategory = item),
+                        selectedColor: const Color(0xFFFFE7AD),
+                        backgroundColor: const Color(0xFFF0F2F5),
+                        labelStyle: TextStyle(
+                          color: selectedCategory == item
+                              ? const Color(0xFF17233A)
+                              : const Color(0xFF475467),
+                          fontWeight: selectedCategory == item ? FontWeight.w800 : FontWeight.w600,
+                        ),
+                        side: BorderSide.none,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
               ]),
             ),
           ),
