@@ -180,7 +180,7 @@ jobs:
           fi
           echo "Persisted the one-time approval of all 69 categories."
 
-      - name: Apply temporary administrator access freeze
+      - name: Restore Shaghaf administrator access
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
@@ -194,10 +194,10 @@ jobs:
             --data-binary "$payload")"
           if [ "$status" != "201" ]; then
             cat "$response_file"
-            echo "::error::Could not apply temporary administrator access freeze (HTTP $status)."
+            echo "::error::Could not restore Shaghaf administrator access (HTTP $status)."
             exit 1
           fi
-          echo "Temporarily suspended Shaghaf administrator permissions."
+          echo "Restored Shaghaf administrator permissions."
 
       - name: Deploy reviewed video discovery function
         env:
