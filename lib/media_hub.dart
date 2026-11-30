@@ -35,6 +35,17 @@ class ShaghafVideo {
   String? get youtubeId => YoutubePlayer.convertUrlToId(videoUrl);
 }
 
+/// Accept only URLs that the installed player can actually open.
+bool _isSupportedPlaybackUrl(String value) {
+  final normalized = value.trim();
+  if (normalized.isEmpty) return false;
+  if (YoutubePlayer.convertUrlToId(normalized) != null) return true;
+  final uri = Uri.tryParse(normalized);
+  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
+  return RegExp(r'\\.(mp4|m4v|webm|ogv|m3u8)$', caseSensitive: false)
+      .hasMatch(uri.path);
+}
+
 class VideoLibraryScreen extends StatefulWidget {
   const VideoLibraryScreen({super.key, this.initialQuery = ''});
   final String initialQuery;
@@ -293,9 +304,12 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final term = searchTerm.trim().isEmpty
         ? 'تعليم العلوم والفضاء والاختراعات للأطفال والطلاب'
         : searchTerm.trim();
-    if (term.isEmpty || isShaghafBlockedSearch(term) || !shaghafBackendReady) {
+    if (term.isEmpty || isShaghafBlockedSearch(term)) {
       return <ShaghafVideo>[];
     }
+    final backendReady = await initializeShaghafBackend()
+        .timeout(const Duration(seconds: 10), onTimeout: () => false);
+    if (!backendReady) return <ShaghafVideo>[];
     try {
       final response = await Supabase.instance.client.functions.invoke(
         'youtube-search',
@@ -343,9 +357,12 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final term = searchTerm.trim().isEmpty
         ? 'علوم وفضاء وتعليم للأطفال'
         : searchTerm.trim();
-    if (term.length < 2 || isShaghafBlockedSearch(term) || !shaghafBackendReady) {
+    if (term.length < 2 || isShaghafBlockedSearch(term)) {
       return <ShaghafVideo>[];
     }
+    final backendReady = await initializeShaghafBackend()
+        .timeout(const Duration(seconds: 10), onTimeout: () => false);
+    if (!backendReady) return <ShaghafVideo>[];
 
     final prefs = await SharedPreferences.getInstance();
     final cacheId = base64Url.encode(utf8.encode(term.toLowerCase())).replaceAll('=', '');
@@ -594,7 +611,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         );
       }).where((video) =>
           video.title.isNotEmpty &&
-          video.videoUrl.startsWith('https://') &&
+          _isSupportedPlaybackUrl(video.videoUrl) &&
           !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       libraryItems.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
       _publishedOffset = offset + rows.length;
