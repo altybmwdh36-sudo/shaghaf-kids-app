@@ -50,6 +50,133 @@ const requestJson = async (url: string, timeoutMs = 12000) => {
   return await response.json();
 };
 
+const asVideo = (value: unknown): value is string => typeof value === "string" && value.startsWith("https://");
+const safeVideoText = (title: string, description: string) => title.length > 0 && !unsafe(title + " " + description);
+
+async function peerTube(q: string): Promise<Video[]> {
+  const instances = ["https://framatube.org", "https://tilvids.com", "https://peertube.tv"];
+  const searches = await Promise.allSettled(instances.map(async (host) => {
+    const url = new URL(host + "/api/v1/search/videos");
+    url.search = new URLSearchParams({ search: q, start: "0", count: "8", sort: "-publishedAt" }).toString();
+    const data = await requestJson(url.toString(), 10000);
+    const rows = Array.isArray(data?.data) ? data.data : [];
+    return rows.slice(0, 6).flatMap((row: any) => {
+      const title = clean(row?.name, 180);
+      const description = clean(row?.description, 500);
+      if (!safeVideoText(title, description) || row?.nsfw === true) return [];
+      const files = Array.isArray(row?.files) ? row.files : [];
+      const file = files.find((f: any) =>
+        String(f?.mimeType ?? "").toLowerCase().includes("video/mp4") &&
+        asVideo(f?.fileUrl) && /\/api\/v1\/videos\//.test(String(f.fileUrl)));
+      const playlist = Array.isArray(row?.streamingPlaylists) ? row.streamingPlaylists.find((p: any) =>
+        asVideo(p?.playlistUrl) && /\.m3u8(?:$|\?)/i.test(String(p.playlistUrl))) : null;
+      const videoUrl = file?.fileUrl ?? playlist?.playlistUrl;
+      if (!asVideo(videoUrl)) return [];
+      const thumbnail = clean(row?.thumbnailPath, 1000);
+      return [{
+        title, description, category: "فيديوهات تعليمية وثقافية",
+        thumbnail: thumbnail.startsWith("https://") ? thumbnail : "",
+        videoUrl, source: "PeerTube",
+      } as Video];
+    });
+  }));
+  return searches.flatMap((r) => r.status === "fulfilled" ? r.value : []);
+}
+
+async function pexels(q: string): Promise<Video[]> {
+  const key = Deno.env.get("PEXELS_API_KEY");
+  if (!key) return [];
+  const url = new URL("https://api.pexels.com/v1/videos/search");
+  url.search = new URLSearchParams({ query: q, per_page: "12", page: "1" }).toString();
+  const response = await fetch(url.toString(), {
+    signal: AbortSignal.timeout(12000),
+    headers: { Authorization: key, Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error("Pexels upstream " + response.status);
+  const data = await response.json();
+  const videos = Array.isArray(data?.videos) ? data.videos : [];
+  return videos.flatMap((row: any) => {
+    const title = clean(row?.user?.name ? "Video by " + row.user.name : "Pexels video", 180);
+    const description = "فيديو مجاني من Pexels؛ راجع صفحة المصدر وبيانات المصور.";
+    const files = Array.isArray(row?.video_files) ? row.video_files : [];
+    const file = files.filter((f: any) =>
+      String(f?.file_type ?? "").toLowerCase().includes("video/mp4") &&
+      asVideo(f?.link)).sort((a: any, b: any) => (a.width ?? 9999) - (b.width ?? 9999))[0];
+    if (!file || unsafe(title)) return [];
+    const picture = Array.isArray(row?.video_pictures) ? row.video_pictures[0]?.picture : "";
+    return [{
+      title, description, category: "فيديوهات قصيرة وإبداعية",
+      thumbnail: asVideo(picture) ? picture : "",
+      videoUrl: file.link, source: "Pexels",
+    } as Video];
+  });
+}
+
+async function pixabay(q: string): Promise<Video[]> {
+  const key = Deno.env.get("PIXABAY_API_KEY");
+  if (!key) return [];
+  const url = new URL("https://pixabay.com/api/videos/");
+  url.search = new URLSearchParams({ key, q, per_page: "12", safesearch: "true", order: "popular" }).toString();
+  const data = await requestJson(url.toString(), 12000);
+  const hits = Array.isArray(data?.hits) ? data.hits : [];
+  return hits.flatMap((row: any) => {
+    const title = clean(row?.tags || "Pixabay video", 180);
+    const description = "فيديو من Pixabay؛ راجع ترخيص المحتوى وشروط الاستخدام.";
+    if (unsafe(title)) return [];
+    const variants = [row?.videos?.small, row?.videos?.medium, row?.videos?.large];
+    const file = variants.find((v: any) => asVideo(v?.url) && /\.mp4(?:$|\?)/i.test(v.url));
+    if (!file) return [];
+    return [{
+      title, description, category: "فيديوهات قصيرة وإبداعية",
+      thumbnail: asVideo(row?.userImageURL) ? row.userImageURL : "",
+      videoUrl: file.url, source: "Pixabay",
+    } as Video];
+  });
+}
+
+const cacheHeaders = (key: string) => ({
+  apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json",
+});
+async function readSearchCache(hash: string): Promise<any | null> {
+  const base = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!base || !key) return null;
+  try {
+    const url = new URL(base + "/rest/v1/free_media_search_cache");
+    url.search = new URLSearchParams({
+      select: "response_json,expires_at",
+      query_hash: "eq." + hash,
+      expires_at: "gt." + new Date().toISOString(),
+      limit: "1",
+    }).toString();
+    const response = await fetch(url.toString(), { headers: cacheHeaders(key), signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return null;
+    const rows = await response.json();
+    return Array.isArray(rows) && rows.length ? rows[0]?.response_json ?? null : null;
+  } catch { return null; }
+}
+async function writeSearchCache(hash: string, query: string, payload: unknown): Promise<void> {
+  const base = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!base || !key) return;
+  try {
+    await fetch(base + "/rest/v1/free_media_search_cache", {
+      method: "POST",
+      headers: { ...cacheHeaders(key), Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({
+        query_hash: hash, query_text: query, response_json: payload,
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch { /* cache failure must never block discovery */ }
+}
+async function queryHash(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function internetArchive(q: string): Promise<Video[]> {
   const url = new URL("https://archive.org/advancedsearch.php");
   url.search = new URLSearchParams({
@@ -214,13 +341,21 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return json({ error: "This search is not allowed", items: [] }, 400);
     }
 
-    const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress"];
     const searchQuery = providerQuery(q);
+    const cacheKey = await queryHash(normalize(searchQuery));
+    const cached = await readSearchCache(cacheKey);
+    if (cached && Array.isArray(cached.items)) {
+      return json({ ...cached, cache: "hit" });
+    }
+    const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress", "PeerTube", "Pexels", "Pixabay"];
     const providers = await Promise.allSettled([
       internetArchive(searchQuery),
       wikimedia(searchQuery),
       nasa(searchQuery),
       libraryOfCongress(searchQuery),
+      peerTube(searchQuery),
+      pexels(searchQuery),
+      pixabay(searchQuery),
     ]);
     const sourceDiagnostics = providers.map((provider, index) => ({
       source: sourceNames[index],
@@ -242,12 +377,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
       }
     }
 
-    return json({
-      items: items.slice(0, 20),
+    const payload = {
+      items: items.slice(0, 40),
       sourcesChecked: sourceNames,
       sourceDiagnostics,
       reviewed: false,
-    });
+      cache: "miss",
+    };
+    if (payload.items.length > 0) await writeSearchCache(cacheKey, normalize(searchQuery), payload);
+    return json(payload);
   } catch {
     return json({ error: "Free media search failed", items: [] }, 200);
   }
