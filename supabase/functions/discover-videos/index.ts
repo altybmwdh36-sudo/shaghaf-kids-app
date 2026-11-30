@@ -83,6 +83,18 @@ const SECTIONS: Record<string, Section> = {
   "الأخبار الدولية": { category: "الأخبار الدولية", terms: "أخبار العالم اليوم مستجدات دولية علوم تقنية بيئة صحة اكتشافات World international news today science technology environment", dailyTrend: true },
   "وثائقيات الحيوانات": { category: "وثائقيات الحيوانات", terms: "وثائقيات الحيوانات عالم الحيوان الحياة البرية سلوك الحيوانات الطيور البحار wildlife animal documentary habitats behavior" },
   "حياتنا اليومية كمسلمين": { category: "حياتنا اليومية كمسلمين", terms: "حياتنا اليومية كمسلمين آداب الإسلام الأسرة الجوار الأمانة النظافة الصحة المعاملات التكافل ترشيد الاستهلاك Muslim daily life manners family neighbors honesty hygiene health community" },
+  "بر الوالدين وصلة الرحم": { category: "بر الوالدين وصلة الرحم", terms: "بر الوالدين طاعة الوالدين الإحسان للأم والأب صلة الرحم احترام كبار السن honoring parents family ties kindness to parents" },
+  "الأخوة والإيثار والتكافل": { category: "الأخوة والإيثار والتكافل", terms: "الأخوة الإيثار التعاون الرحمة التكافل مساعدة المحتاجين حسن الجوار brotherhood altruism kindness charity community support" },
+  "العفة والحياء والحشمة": { category: "العفة والحياء والحشمة", terms: "العفة الحياء الحشمة الأخلاق غض البصر احترام الذات modesty dignity Islamic manners" },
+  "المرأة المسلمة والعالمات": { category: "المرأة المسلمة والعالمات", terms: "المرأة المسلمة العالمات المسلمات النساء في التاريخ الإسلامي نماذج نسائية صالحة Muslim women scholars women in Islamic history role models" },
+  "التفوق الدراسي وتنظيم الوقت": { category: "التفوق الدراسي وتنظيم الوقت", terms: "التفوق الدراسي تنظيم الوقت جدول المذاكرة النجاح الدراسي مهارات الطالب study timetable academic achievement time management student success" },
+  "المخترع الصغير ومشاريع الطلاب": { category: "المخترع الصغير ومشاريع الطلاب", terms: "المخترع الصغير اختراعات الأطفال مشاريع الطلاب تجارب علمية آمنة ابتكارات مدرسية young inventors student inventions school science projects" },
+  "الأسرة والتواصل الاجتماعي": { category: "الأسرة والتواصل الاجتماعي", terms: "العلاقات الأسرية الحوار الأسري حل الخلافات الاحترام التواصل الإيجابي parenting family communication conflict resolution respect" },
+  "الصحة والنظافة في الحياة اليومية": { category: "الصحة والنظافة في الحياة اليومية", terms: "النظافة الشخصية نظافة المنزل الوقاية الصحة العامة العادات الصحية اليومية personal hygiene home cleanliness healthy daily habits" },
+  "التراث اليمني والعربي": { category: "التراث اليمني والعربي", terms: "التراث اليمني التراث العربي العادات والتقاليد الحرف الشعبية المعالم التاريخية Yemeni heritage Arab culture traditions crafts history" },
+  "المبادرات والإنجازات العربية": { category: "المبادرات والإنجازات العربية", terms: "مبادرات عربية إنجازات عربية قصص نجاح مجتمعية أعمال تطوعية ابتكارات عربية Arab community initiatives achievements volunteering innovation success stories", dailyTrend: true },
+  "الرياضة والبطولات العربية": { category: "الرياضة والبطولات العربية", terms: "رياضة عربية بطولات عربية إنجازات رياضية أخبار رياضية عربية Arab sports tournaments achievements sports news", dailyTrend: true },
+  "الطقس والبيئة والموارد اليومية": { category: "الطقس والبيئة والموارد اليومية", terms: "الطقس المناخ المياه الزراعة البيئة ترشيد الطاقة موارد الحياة اليومية weather climate water agriculture environment daily life" },
 
 };
 
