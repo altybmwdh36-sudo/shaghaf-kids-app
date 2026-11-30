@@ -7,7 +7,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-type Section = { category: string; terms: string; nasa?: string; dailyTrend?: boolean };
+type Section = { category: string; terms: string; nasa?: string; dailyTrend?: boolean; regionCode?: string };
 const SECTIONS: Record<string, Section> = {
   "القرآن الكريم": { category: "القرآن الكريم", terms: "Quran recitation tajweed memorization hifz Quran for children adults" },
   "تحفيظ القرآن والتجويد": { category: "تحفيظ القرآن والتجويد", terms: "Quran memorization hifz tajweed revision recitation children adults" },
@@ -78,6 +78,11 @@ const SECTIONS: Record<string, Section> = {
   "النقل والطيران": { category: "النقل والطيران", terms: "transportation aviation aircraft flight engineering educational" },
   "الهندسة المعمارية والبناء": { category: "الهندسة المعمارية والبناء", terms: "architecture construction buildings civil engineering educational" },
   "التعليم المالي الأساسي": { category: "التعليم المالي الأساسي", terms: "financial literacy budgeting saving money basics for students" },
+  "أخبار اليمن المحلية": { category: "أخبار اليمن المحلية", terms: "أخبار اليمن اليوم أخبار محلية يمنية خدمات مجتمع تعليم صحة مبادرات إنجازات Yemen local news today", dailyTrend: true, regionCode: "YE" },
+  "الأخبار العربية": { category: "الأخبار العربية", terms: "أخبار عربية اليوم آخر الأخبار العربية ثقافة مجتمع اقتصاد علوم إنجازات Arab world news today", dailyTrend: true },
+  "الأخبار الدولية": { category: "الأخبار الدولية", terms: "أخبار العالم اليوم مستجدات دولية علوم تقنية بيئة صحة اكتشافات World international news today science technology environment", dailyTrend: true },
+  "وثائقيات الحيوانات": { category: "وثائقيات الحيوانات", terms: "وثائقيات الحيوانات عالم الحيوان الحياة البرية سلوك الحيوانات الطيور البحار wildlife animal documentary habitats behavior" },
+  "حياتنا اليومية كمسلمين": { category: "حياتنا اليومية كمسلمين", terms: "حياتنا اليومية كمسلمين آداب الإسلام الأسرة الجوار الأمانة النظافة الصحة المعاملات التكافل ترشيد الاستهلاك Muslim daily life manners family neighbors honesty hygiene health community" },
 
 };
 
@@ -454,7 +459,8 @@ Deno.serve(async (req) => {
           key: youtubeKey, part: "snippet", type: "video",
           q: section.terms, maxResults: String(Math.min(maxPerSection, 5)),
           safeSearch: "strict", videoEmbeddable: "true",
-          relevanceLanguage: "ar", regionCode: "YE", order: section.dailyTrend ? "date" : "relevance",
+          relevanceLanguage: "ar", order: section.dailyTrend ? "date" : "relevance",
+          ...(section.regionCode ? { regionCode: section.regionCode } : {}),
         }).toString();
         discoveryStats.youtube.queries++;
         const found = await getJson(search);
