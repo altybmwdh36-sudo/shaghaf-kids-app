@@ -25,7 +25,7 @@ const clean = (value: unknown, max = 700) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 type Video = { title: string; description: string; category: string; thumbnail: string; videoUrl: string; source: string };
 const requestJson = async (url: string) => {
-  const response = await fetch(url, { signal: AbortSignal.timeout(9000), headers: { "User-Agent": "ShaghafKidsPlatform/1.0 (educational video discovery)" } });
+  const response = await fetch(url, { signal: AbortSignal.timeout(6000), headers: { "User-Agent": "ShaghafKidsPlatform/1.0 (educational video discovery)" } });
   if (!response.ok) throw new Error("upstream " + response.status);
   return await response.json();
 };
@@ -41,7 +41,7 @@ async function internetArchive(q: string): Promise<Video[]> {
   }).toString();
   const data = await requestJson(url.toString());
   const docs = Array.isArray(data?.response?.docs) ? data.response.docs : [];
-  const results = await Promise.all(docs.slice(0, 5).map(async (doc: any) => {
+  const results = await Promise.all(docs.slice(0, 3).map(async (doc: any) => {
     const id = clean(doc?.identifier, 120);
     const title = clean(doc?.title, 180);
     const description = clean(doc?.description, 600);
@@ -96,7 +96,7 @@ async function nasa(q: string): Promise<Video[]> {
   url.search = new URLSearchParams({ q, media_type: "video", page_size: "6" }).toString();
   const data = await requestJson(url.toString());
   const items = Array.isArray(data?.collection?.items) ? data.collection.items : [];
-  const results = await Promise.all(items.slice(0, 5).map(async (item: any) => {
+  const results = await Promise.all(items.slice(0, 3).map(async (item: any) => {
     const meta = item?.data?.[0] ?? {};
     const title = clean(meta?.title, 180);
     const description = clean(meta?.description, 600);
