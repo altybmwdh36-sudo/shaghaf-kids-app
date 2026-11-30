@@ -454,7 +454,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           hasMoreRemote = rows.length == _pageSize;
           connected = true;
           if (remoteVideos.isEmpty) {
-            connectionMessage = 'لا توجد فيديوهات منشورة ومراجعة حالياً. سيظهر المحتوى بعد اعتماده من إدارة شغف.';
+            connectionMessage = 'لا توجد فيديوهات متاحة حالياً.';
           }
         });
       }
