@@ -102,7 +102,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
     if (mounted) setState(() => authorized = false);
   }
 
-  static const bool _adminAccessFrozen = true;
+  static const bool _adminAccessFrozen = false;
 
   Widget _frozenPanel() => const Center(
     child: Padding(
