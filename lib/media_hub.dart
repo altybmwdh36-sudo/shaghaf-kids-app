@@ -117,7 +117,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         final words = result.recognizedWords.trim();
         searchController.value = TextEditingValue(text: words, selection: TextSelection.collapsed(offset: words.length));
         setState(() => query = words);
-        if (result.finalResult && words.length >= 2) searchYouTube(words);
+        if (result.finalResult && words.length >= 2) searchVideos(words);
       },
     );
     if (mounted) setState(() => _listening = true);
@@ -543,7 +543,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         throw StateError('Shaghaf backend is not ready');
       }
 
-      await _restoreFeedHistory();
       final client = Supabase.instance.client;
       final offset = loadMore ? _publishedOffset : 0;
       List<dynamic> rows;
