@@ -1,4 +1,4 @@
-name: Deploy Shaghaf video discovery and search functions
+name: Deploy Shaghaf automatic video discovery
 
 concurrency:
   group: shaghaf-video-discovery
@@ -12,24 +12,15 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/discover-videos/**"
-      - "supabase/functions/youtube-search/**"
-      - "supabase/functions/discover-videos/**"
-      - "supabase/migrations/202611290005_safe_search_and_content_priority.sql"
-      - "supabase/migrations/202611290006_free_name_registration.sql"
-      - "supabase/migrations/202611290007_gemini_video_moderation.sql"
-      - "supabase/migrations/202611290008_restore_profiles_read_privilege.sql"
-      - "supabase/migrations/202611290006_restore_owner_admin_role.sql"
-      - "supabase/migrations/202611300001_persist_approved_discovery_categories.sql"
-      - "supabase/migrations/202611300002_temporary_admin_access_freeze.sql"
-      - "supabase/migrations/202611300003_grant_service_role_app_settings.sql"
       - ".github/workflows/deploy-discover-videos.yml"
 
 permissions:
   contents: read
 
 jobs:
-  deploy:
+  deploy-and-discover:
     runs-on: ubuntu-latest
+    timeout-minutes: 240
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -39,7 +30,7 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
-            echo "::error::Add SUPABASE_ACCESS_TOKEN in GitHub Settings > Secrets and variables > Actions."
+            echo "::error::Add SUPABASE_ACCESS_TOKEN in GitHub Actions secrets."
             exit 1
           fi
 
@@ -48,184 +39,12 @@ jobs:
         with:
           version: 2.58.5
 
-      - name: Sync optional discovery secrets to Supabase
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          SHAGHAF_DISCOVERY_CRON_SECRET: ${{ secrets.SHAGHAF_DISCOVERY_CRON_SECRET }}
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: |
-          set -euo pipefail
-          secret_args=()
-          [ -n "$GEMINI_API_KEY" ] && secret_args+=("GEMINI_API_KEY=$GEMINI_API_KEY")
-          [ -n "$SHAGHAF_DISCOVERY_CRON_SECRET" ] && secret_args+=("SHAGHAF_DISCOVERY_CRON_SECRET=$SHAGHAF_DISCOVERY_CRON_SECRET")
-          [ -n "$YOUTUBE_API_KEY" ] && secret_args+=("YOUTUBE_API_KEY=$YOUTUBE_API_KEY")
-          if [ "${#secret_args[@]}" -gt 0 ]; then
-            supabase secrets set "${secret_args[@]}" --project-ref xdkrvwjkaazaybppxtzc
-            echo "Synced configured discovery secrets to Supabase."
-          else
-            echo "::warning::No optional discovery secrets were found in GitHub Actions. Automatic moderation/publication requires GEMINI_API_KEY and scheduled runs require SHAGHAF_DISCOVERY_CRON_SECRET."
-          fi
-
-      - name: Apply new safe-search and content-priority migration
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611290005_safe_search_and_content_priority.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
-            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Supabase migration API returned HTTP $status. Check that SUPABASE_ACCESS_TOKEN has database:write permission."
-            exit 1
-          fi
-          echo "Applied migration 202611290005_safe_search_and_content_priority.sql"
-
-      - name: Apply free subscriber registration migration
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611290006_free_name_registration.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
-            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Supabase migration API returned HTTP $status. Check that SUPABASE_ACCESS_TOKEN has database:write permission."
-            exit 1
-          fi
-          echo "Applied migration 202611290006_free_name_registration.sql"
-
-      - name: Add Gemini moderation audit fields
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611290007_gemini_video_moderation.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
-            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Supabase migration API returned HTTP $status. Check that SUPABASE_ACCESS_TOKEN has database:write permission."
-            exit 1
-          fi
-          echo "Applied Gemini moderation audit migration"
-
-      - name: Restore authenticated profile read privilege
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611290008_restore_profiles_read_privilege.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
-            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Supabase migration API returned HTTP $status. Check that SUPABASE_ACCESS_TOKEN has database:write permission."
-            exit 1
-          fi
-          echo "Applied profile read privilege migration"
-
-      - name: Restore Shaghaf owner administrator role
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611290006_restore_owner_admin_role.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
-            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Supabase admin-role migration failed. Check database:write permission."
-            exit 1
-          fi
-          echo "Applied Shaghaf owner administrator role migration"
-
-      - name: Persist approved discovery categories and grant admin settings access
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611300001_persist_approved_discovery_categories.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
-            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Could not persist approved categories or grant app_settings access (HTTP $status)."
-            exit 1
-          fi
-          echo "Persisted the one-time approval of all 69 categories."
-
-      - name: Grant Edge Function access to approved category settings
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611300003_grant_service_role_app_settings.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Could not grant service_role access to app_settings (HTTP $status)."
-            exit 1
-          fi
-          echo "Granted service_role access to app_settings."
-
-      - name: Restore Shaghaf administrator access
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611300002_temporary_admin_access_freeze.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
-            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Could not restore Shaghaf administrator access (HTTP $status)."
-            exit 1
-          fi
-          echo "Restored Shaghaf administrator permissions."
-
-      - name: Deploy reviewed video discovery function
+      - name: Deploy machine-only automatic discovery
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy discover-videos --project-ref xdkrvwjkaazaybppxtzc --no-verify-jwt --yes
 
-      - name: Deploy admin-only YouTube candidate search
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase functions deploy youtube-search --project-ref xdkrvwjkaazaybppxtzc --yes
-
-      - name: Automatically discover approved videos in safe batches
+      - name: Run automatic discovery across every built-in category
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         env:
           SUPABASE_URL: https://xdkrvwjkaazaybppxtzc.supabase.co
@@ -234,13 +53,14 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$SHAGHAF_DISCOVERY_CRON_SECRET" ]; then
-            echo "::warning::Set SUPABASE_ANON_KEY and SHAGHAF_DISCOVERY_CRON_SECRET in GitHub Actions secrets to enable scheduled discovery."
-            exit 0
+            echo "::error::Set SUPABASE_ANON_KEY and SHAGHAF_DISCOVERY_CRON_SECRET in GitHub Actions secrets."
+            exit 1
           fi
-          # Process the 69 approved categories two at a time to avoid Edge Function timeouts.
-          for offset in 0; do
-            payload="$(jq -n --argjson offset "$offset" '{batch_offset: $offset, batch_size: 2, max_per_section: 1}')"
-            echo "Discovering approved category batch starting at $offset"
+
+          # Process all categories in small batches to stay within Edge Function time limits.
+          for offset in $(seq 0 8 64); do
+            payload="$(jq -n --argjson offset "$offset" '{batch_offset: $offset, batch_size: 8, max_per_section: 1}')"
+            echo "Discovering built-in categories starting at offset $offset"
             curl --fail-with-body --silent --show-error --max-time 145 \
               -X POST "$SUPABASE_URL/functions/v1/discover-videos" \
               -H "Authorization: Bearer $SHAGHAF_DISCOVERY_CRON_SECRET" \
