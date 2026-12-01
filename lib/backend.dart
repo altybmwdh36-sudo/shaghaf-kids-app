@@ -6,6 +6,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const _supabaseUrl = 'https://xdkrvwjkaazaybppxtzc.supabase.co';
 const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
+// Enabled only in the separately labeled diagnostic APK. Production defaults to false.
+const bool shaghafDiagnosticMode = bool.fromEnvironment(
+  'SHAGHAF_DIAGNOSTIC_MODE',
+  defaultValue: false,
+);
+
 bool get shaghafBackendConfigured => _supabaseAnonKey.isNotEmpty;
 
 bool shaghafBackendReady = false;
