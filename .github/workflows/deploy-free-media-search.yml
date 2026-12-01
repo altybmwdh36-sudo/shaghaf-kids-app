@@ -125,15 +125,24 @@ jobs:
             cat response.json
             exit 1
           fi
+          echo "Endpoint response summary:"
+          jq '{itemsCount:(.items|length), sourcesChecked, sourceDiagnostics, reviewed, moderationApplied, cache, usage}' response.json
           jq -e '.items | type == "array"' response.json >/dev/null
           jq -e '.sourcesChecked | length == 7' response.json >/dev/null
           jq -e '.sourceDiagnostics | length == 7' response.json >/dev/null
-          jq -e '.diagnosticMode == true and .moderationApplied == false' response.json >/dev/null
+          jq -e '.diagnosticMode == true and .reviewed == false and .moderationApplied == false' response.json >/dev/null
           jq -e '.cache == "shared-30-minute-cache" and .usage.dailyLimit == 120' response.json >/dev/null
-          # Every returned URL must match a playback format accepted by the Flutter player.
-          jq -e 'all(.items[]; (.videoUrl | test("^https://")) and
-            ((.videoUrl | test("youtube\\.com/watch|youtu\\.be/")) or
-             (.videoUrl | test("\\.(mp4|m4v|webm|m3u8)(\\?.*)?$"; "i"))))' response.json >/dev/null
+          # Every result must use HTTPS and a direct format supported by its named provider.
+          jq -e 'all(.items[];
+            (.videoUrl | test("^https://")) and
+            (.videoUrl | test("\\.(mp4|m4v|webm|m3u8)(\\?.*)?$"; "i")) and
+            ((.source == "Internet Archive" and (.videoUrl | test("^https://([^/]+\\.)?archive\\.org/"))) or
+             (.source == "Wikimedia Commons" and (.videoUrl | test("^https://upload\\.wikimedia\\.org/"))) or
+             (.source == "NASA" and (.videoUrl | test("^https://images-assets\\.nasa\\.gov/"))) or
+             (.source == "Library of Congress" and (.videoUrl | test("^https://([^/]+\\.)?loc\\.gov/"))) or
+             (.source == "PeerTube" and (.videoUrl | test("^https://([^/]+\\.)?(framatube\\.org|tilvids\\.com|peertube\\.tv)/"))) or
+             (.source == "Pexels" and (.videoUrl | test("^https://videos\\.pexels\\.com/"))) or
+             (.source == "Pixabay" and (.videoUrl | test("^https://([^/]+\\.)?pixabay\\.com/")))))' response.json >/dev/null
           item_count=$(jq '.items | length' response.json)
           successful_sources=$(jq '[.sourceDiagnostics[] | select(.status == "ok" and .results > 0)] | length' response.json)
           if [ "$item_count" -lt 1 ] || [ "$successful_sources" -lt 1 ]; then
