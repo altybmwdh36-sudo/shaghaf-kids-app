@@ -1,15 +1,15 @@
 // Live free-source video discovery for Shaghaf.
-// Results are returned directly to the app; no manager approval, review queue, hold, database inventory, or search cache is used.
-// Mandatory metadata safety and HTTPS/playable-media validation remain enabled.
+// Direct suggestions bypass manager approval and the legacy publication queue.
+// Metadata safety, supported playback URLs, private caching, and request accounting remain enabled.
 // Basic child-safety and URL validation remains mandatory.
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-forwarded-for",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
-  headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" },
+  headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
 });
 const blockedTerms = [
   "porn", "xxx", "adult", "sex", "sexual", "nude", "naked", "sexy", "gore", "torture", "beheading",
@@ -320,7 +320,7 @@ async function readSearchCache(hash: string): Promise<any | null> {
     return Array.isArray(rows) && rows.length ? rows[0]?.response_json ?? null : null;
   } catch { return null; }
 }
-async function writeSearchCache(hash: string, query: string, payload: unknown): Promise<void> {
+async function writeSearchCache(hash: string, query: string, payload: unknown, ttlMs = 30 * 60 * 1000): Promise<void> {
   const base = Deno.env.get("SUPABASE_URL");
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!base || !key) return;
@@ -330,50 +330,60 @@ async function writeSearchCache(hash: string, query: string, payload: unknown): 
       headers: { ...cacheHeaders(key), Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify({
         query_hash: hash, query_text: query, response_json: payload,
-        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        expires_at: new Date(Date.now() + ttlMs).toISOString(),
       }),
       signal: AbortSignal.timeout(5000),
     });
   } catch { /* cache failure must never block discovery */ }
 }
-async function saveDiscoveredVideos(items: Video[]): Promise<number> {
-  const base = Deno.env.get("SUPABASE_URL");
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!base || !key || !items.length) return 0;
-  const rows = items.map((item) => ({
-    title: clean(item.title, 180),
-    description: clean(item.description, 700),
-    category: clean(item.category, 120) || "محتوى مفتوح",
-    thumbnail_url: asVideo(item.thumbnail) ? item.thumbnail : "",
-    video_url: item.videoUrl.trim(),
-    source_name: clean(item.source, 100) || "مصدر مجاني",
-    is_active: true,
-    last_seen_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  })).filter((row) => row.title && asVideo(row.video_url));
-  if (!rows.length) return 0;
-  try {
-    const response = await fetch(base + "/rest/v1/shaghaf_discovered_videos?on_conflict=video_url", {
-      method: "POST",
-      headers: { ...cacheHeaders(key), Prefer: "resolution=merge-duplicates,return=minimal" },
-      body: JSON.stringify(rows),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) {
-      console.error("Could not persist discovered videos:", response.status, (await response.text()).slice(0, 300));
-      return 0;
-    }
-    return rows.length;
-  } catch (error) {
-    console.error("Discovered video persistence failed:", String(error));
-    return 0;
-  }
-}
-
 async function queryHash(value: string): Promise<string> {
   const bytes = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+
+type SearchUsageGate = { allowed: boolean; request_id: string; requests_today: number };
+async function beginSearchUsage(clientHash: string, hash: string): Promise<SearchUsageGate> {
+  const base = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!base || !key) throw new Error("Search accounting is not configured");
+  const response = await fetch(base + "/rest/v1/rpc/shaghaf_begin_search", {
+    method: "POST",
+    headers: cacheHeaders(key),
+    body: JSON.stringify({ p_client_hash: clientHash, p_query_hash: hash, p_daily_limit: 120 }),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!response.ok) throw new Error("Search quota service returned HTTP " + response.status);
+  const payload = await response.json();
+  const row = Array.isArray(payload) ? payload[0] : payload;
+  if (!row || typeof row.allowed !== "boolean" || typeof row.request_id !== "string") {
+    throw new Error("Search quota service returned an invalid response");
+  }
+  return row as SearchUsageGate;
+}
+async function finishSearchUsage(
+  requestId: string, diagnostics: unknown[], resultCount: number, cacheHit: boolean, status: string,
+): Promise<void> {
+  const base = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!base || !key) return;
+  try {
+    await fetch(base + "/rest/v1/shaghaf_search_usage?id=eq." + encodeURIComponent(requestId), {
+      method: "PATCH",
+      headers: { ...cacheHeaders(key), Prefer: "return=minimal" },
+      body: JSON.stringify({
+        source_diagnostics: diagnostics,
+        result_count: resultCount,
+        cache_hit: cacheHit,
+        status,
+        completed_at: new Date().toISOString(),
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (error) {
+    console.error("Could not update Shaghaf search usage metrics:", String(error));
+  }
 }
 
 async function internetArchive(q: string): Promise<Video[]> {
@@ -540,11 +550,41 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return json({ error: "This search is not allowed", items: [] }, 400);
     }
 
-    // Always query providers live. Deliberately do not read or write the old
-    // cache/discovery tables: the app feed is populated directly from this response.
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const clientIp = (request.headers.get("cf-connecting-ip") ??
+      request.headers.get("x-forwarded-for")?.split(",")[0] ??
+      request.headers.get("x-real-ip") ?? "unknown").trim().slice(0, 100);
+    const clientHash = await queryHash(clientIp + "|" + (serviceKey ?? "shaghaf-search"));
+    const hash = await queryHash("shaghaf-free-search-v2|" + normalize(q));
+    const usage = await beginSearchUsage(clientHash, hash);
+    if (!usage.allowed) {
+      return json({
+        error: "تم بلوغ حد البحث اليومي لهذا الاتصال. حاول لاحقاً.",
+        code: "SEARCH_DAILY_LIMIT",
+        requestsToday: usage.requests_today,
+        dailyLimit: 120,
+        items: [],
+      }, 429);
+    }
+
+    const cached = await readSearchCache(hash);
+    if (cached && Array.isArray(cached.items)) {
+      await finishSearchUsage(
+        usage.request_id, cached.sourceDiagnostics ?? [], cached.items.length, true, "cache_hit",
+      );
+      return json({
+        ...cached,
+        cached: true,
+        cache: "shared-30-minute-cache",
+        usage: { requestsToday: usage.requests_today, dailyLimit: 120 },
+      });
+    }
+
     const diagnosticMode = true;
     const searchQuery = providerQuery(q);
     const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress", "PeerTube", "Pexels", "Pixabay", "You.com Search"];
+    // You.com MCP repeatedly failed its handshake in live tests. Keep it visible
+    // in diagnostics but do not spend another outbound request until repaired.
     const providers = await Promise.allSettled([
       internetArchive(searchQuery),
       wikimedia(searchQuery),
@@ -553,7 +593,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
       peerTube(searchQuery),
       pexels(searchQuery),
       pixabay(searchQuery),
-      youSearchVideos(q, searchQuery),
     ]);
     const sourceDiagnostics = providers.map((provider, index) => ({
       source: sourceNames[index],
@@ -561,6 +600,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       results: provider.status === "fulfilled" ? provider.value.length : 0,
       ...(provider.status === "rejected" ? { error: clean(String(provider.reason?.message ?? provider.reason), 180) } : {}),
     }));
+    sourceDiagnostics.push({ source: "You.com Search", status: "disabled", results: 0, error: "Paused after repeated MCP handshake failures" });
     const items: Video[] = [];
     const seen = new Set<string>();
     for (const provider of providers) {
@@ -570,7 +610,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const peerTubeStream = item.source === "PeerTube";
         const youtubeWatchUrl = youtubeIdFromUrl(url).length > 0;
         if (!url.startsWith("https://") || (!peerTubeStream && !youtubeWatchUrl &&
-            !/\.(mp4|m4v|webm|ogv)(?:$|\?)/i.test(url))) continue;
+            !/\\.(mp4|m4v|webm|ogv|m3u8)(?:$|\\?)/i.test(url))) continue;
         if (unsafe(item.title + " " + item.description)) continue;
         if (seen.has(url)) continue;
         seen.add(url);
@@ -587,10 +627,20 @@ Deno.serve(async (request: Request): Promise<Response> => {
       moderationApplied: false,
       delivery: "direct-live",
       persistenceDisabled: true,
-      cache: "disabled-live-results",
+      cache: "shared-30-minute-cache",
+      cached: false,
+      usage: { requestsToday: usage.requests_today, dailyLimit: 120 },
+      safetyNotice: "نتائج مباشرة مقترحة؛ لم تخضع لمراجعة بشرية أو فحص كامل للصورة والصوت. استمر تطبيق فلترة البيانات الوصفية وروابط التشغيل.",
     };
+    await finishSearchUsage(usage.request_id, sourceDiagnostics, payload.items.length, false, "completed");
+    if (payload.items.length > 0) {
+      await writeSearchCache(hash, q, payload, 30 * 60 * 1000);
+    } else {
+      await writeSearchCache(hash, q, payload, 60 * 1000);
+    }
     return json(payload);
-  } catch {
-    return json({ error: "Free media search failed", items: [] }, 200);
+  } catch (error) {
+    console.error("Free media search failed:", String(error));
+    return json({ error: "تعذر تنفيذ البحث حالياً. لم يتم استدعاء المصادر عند فشل خدمة الحصص.", items: [] }, 503);
   }
 });
