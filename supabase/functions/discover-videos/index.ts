@@ -395,6 +395,31 @@ Deno.serve(async (req) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  // Owner-authorized one-time inventory reset. The same machine-only cron secret
+  // protects this action; ordinary app sessions cannot delete stored content.
+  if (body.action === "clear_video_inventory") {
+    const cutoff = "1970-01-01T00:00:00.000Z";
+    const [discovered, published, searchCache] = await Promise.all([
+      db.from("shaghaf_discovered_videos").delete().gte("created_at", cutoff).select("id"),
+      db.from("videos").delete().gte("created_at", cutoff).select("id"),
+      db.from("free_media_search_cache").delete().gte("updated_at", cutoff).select("query_hash"),
+    ]);
+    const failure = discovered.error || published.error || searchCache.error;
+    if (failure) {
+      return json({ error: "تعذر إكمال تنظيف مخزون الفيديوهات.", details: failure.message }, 500);
+    }
+    return json({
+      success: true,
+      action: "clear_video_inventory",
+      deleted: {
+        discovered: discovered.data?.length ?? 0,
+        videos: published.data?.length ?? 0,
+        provider_cache: searchCache.data?.length ?? 0,
+      },
+      message: "تم حذف جميع الفيديوهات القديمة بما فيها المنشورة والمعلقة والمحجوزة.",
+    });
+  }
+
   // Every built-in category is enabled automatically; no manager approval row
   // or app_settings permission is read or required.
   const allCategories = Object.keys(SECTIONS);
