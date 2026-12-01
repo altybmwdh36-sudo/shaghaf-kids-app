@@ -1,5 +1,5 @@
 // Free-source fallback aggregator for Shaghaf.
-// No API keys are required. External results are suggestions, not Shaghaf-reviewed content.
+// Public discovery sources work without keys; Pexels and Pixabay are optional keyed providers. Results remain unreviewed suggestions.
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -7,7 +7,7 @@ const corsHeaders = {
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
-  headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" },
+  headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
 });
 const blockedTerms = [
   "porn", "xxx", "adult", "sex", "sexual", "nude", "naked", "sexy", "gore", "torture", "beheading",
@@ -39,7 +39,10 @@ const providerQuery = (query: string): string => {
     [/رياضة|كرة|لاعبين/i, "sports"],
   ];
   const terms = mappings.filter(([pattern]) => pattern.test(query)).map(([, term]) => term);
-  return [...new Set(terms)].join(" ") || "science education documentary";
+  const translated = [...new Set(terms)].join(" ");
+  // Keep the user's exact Arabic terms as well as English provider keywords.
+  // If no mapping exists, search the actual phrase instead of unrelated generic science videos.
+  return translated ? query + " " + translated : query;
 };
 const clean = (value: unknown, max = 700) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -256,7 +259,7 @@ async function wikimedia(q: string): Promise<Video[]> {
     const mime = String(info?.mime ?? "").toLowerCase();
     const videoUrl = clean(info?.url, 1000);
     if (!title || !videoUrl.startsWith("https://") || !mime.startsWith("video/") ||
-        !/\.(mp4|webm|ogv)(?:$|\?)/i.test(videoUrl) || unsafe(title)) return [];
+        !/\.(mp4|webm)(?:$|\?)/i.test(videoUrl) || unsafe(title)) return [];
     return [{
       title, description: "ملف فيديو من Wikimedia Commons؛ تحقق من صفحة الملف لمعرفة الترخيص وشروط الاستخدام.",
       category: "مواد تعليمية مفتوحة", thumbnail: clean(info?.thumburl, 1000),
@@ -402,7 +405,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const url = item.videoUrl.trim();
         const peerTubeStream = item.source === "PeerTube";
         if (!url.startsWith("https://") || (!peerTubeStream &&
-            !/\.(mp4|m4v|webm|ogv)(?:$|\?)/i.test(url))) continue;
+            !/\.(mp4|m4v|webm)(?:$|\?)/i.test(url))) continue;
         if (unsafe(item.title + " " + item.description)) continue;
         if (seen.has(url)) continue;
         seen.add(url);
@@ -423,7 +426,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
       await writeSearchCache(cacheKey, normalize(searchQuery), payload);
     }
     return json(payload);
-  } catch {
-    return json({ error: "Free media search failed", items: [] }, 200);
+  } catch (error) {
+    // Log a bounded diagnostic for Supabase logs; never return secrets or stack traces to clients.
+    console.error("free-media-search failed:", clean(error instanceof Error ? error.message : String(error), 240));
+    return json({ error: "Free media search failed", items: [] }, 500);
   }
 });
