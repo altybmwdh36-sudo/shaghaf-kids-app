@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/gemini-video-moderation, repair/flutter-app-structure, restore/main-compatible, repair/shaghaf-release-2026]
+    branches: [main, feature/gemini-video-moderation, repair/flutter-app-structure, restore/main-compatible, repair/shaghaf-release-2026, repair/fix-shaghaf-functions-2026-12-01]
   pull_request:
     branches: [main]
   workflow_dispatch:
