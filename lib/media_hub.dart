@@ -440,7 +440,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         body: jsonEncode(<String, dynamic>{'q': term, 'diagnostic': true}),
       ).timeout(const Duration(seconds: 35));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw HttpException('HTTP ${response.statusCode}: ${response.body}');
+        throw Exception('HTTP ${response.statusCode}: ${response.body}');
       }
       final payload = jsonDecode(response.body);
       if (payload is Map && payload['items'] is List) {
