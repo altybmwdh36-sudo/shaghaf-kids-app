@@ -6,6 +6,7 @@ on:
     paths:
       - "supabase/functions/free-media-search/**"
       - "supabase/migrations/202611300006_free_media_search_cache.sql"
+      - "supabase/migrations/202612010007_shaghaf_discovered_videos.sql"
       - ".github/workflows/deploy-free-media-search.yml"
   workflow_dispatch:
 
@@ -47,6 +48,24 @@ jobs:
             exit 1
           fi
           echo "Private cache table is ready."
+      - name: Apply persistent discovered videos migration
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload="$(jq -n --arg query "$(cat supabase/migrations/202612010007_shaghaf_discovered_videos.sql)" '{query: $query}')"
+          response_file="$(mktemp)"
+          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
+            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary "$payload")"
+          if [ "$status" != "201" ]; then
+            cat "$response_file"
+            echo "::error::Could not apply the discovered videos migration (HTTP $status)."
+            exit 1
+          fi
+          echo "Persistent discovered videos table is ready."
       - name: Sync optional media provider keys
         env:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
