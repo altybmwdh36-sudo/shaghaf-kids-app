@@ -57,11 +57,11 @@ function parseMcpResponse(raw: string): any {
   const value = raw.trim();
   if (!value) return null;
   try { return JSON.parse(value); } catch { /* streamable HTTP may return SSE */ }
-  for (const event of value.split(/\\r?\\n\\r?\\n/)) {
-    const data = event.split(/\\r?\\n/)
+  for (const event of value.split(/\r?\n\r?\n/)) {
+    const data = event.split(/\r?\n/)
       .filter((line) => line.startsWith("data:"))
       .map((line) => line.slice(5).trim())
-      .join("\\n");
+      .join("\n");
     if (!data || data === "[DONE]") continue;
     try { return JSON.parse(data); } catch { /* inspect the next event */ }
   }
@@ -92,11 +92,11 @@ async function youMcpPost(message: Record<string, unknown>, sessionId = ""): Pro
 function youtubeIdFromUrl(value: string): string {
   try {
     const url = new URL(value);
-    const host = url.hostname.toLowerCase().replace(/^www\\./, "");
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
     if (host === "youtu.be") return url.pathname.split("/").filter(Boolean)[0] ?? "";
     if (host !== "youtube.com" && host !== "m.youtube.com") return "";
     if (url.pathname === "/watch") return url.searchParams.get("v") ?? "";
-    const match = url.pathname.match(/^\\/(?:shorts|embed|live)\\/([A-Za-z0-9_-]{6,})/);
+    const match = url.pathname.match(/^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{6,})/);
     return match?.[1] ?? "";
   } catch { return ""; }
 }
@@ -167,7 +167,7 @@ async function youSearchVideos(originalQuery: string, translatedQuery: string): 
       });
       continue;
     }
-    if (asVideo(pageUrl) && /\\.(mp4|m4v|webm|ogv)(?:$|\\?)/i.test(pageUrl)) {
+    if (asVideo(pageUrl) && /\.(mp4|m4v|webm|ogv)(?:$|\?)/i.test(pageUrl)) {
       videos.push({
         title,
         description,
