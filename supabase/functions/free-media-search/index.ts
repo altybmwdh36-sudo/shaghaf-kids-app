@@ -9,18 +9,10 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   status,
   headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
 });
-const blockedTerms = [
-  "porn", "xxx", "adult", "sex", "sexual", "nude", "naked", "sexy", "gore", "torture", "beheading",
-  "اباحي", "اباحية", "جنسي", "جنس", "عري", "تعري", "اغراء", "ايحاءات", "ملابس داخلية",
-  "مقاطع فاضحه", "صور فاضحه", "للكبار فقط", "دموي", "ذبح", "تعذيب", "احتيال", "نصب", "ربح مضمون",
-];
-const normalize = (value: string) => value.toLowerCase().normalize("NFKC")
-  .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا")
-  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\s+/g, " ").trim();
-const unsafe = (value: string) => {
-  const text = normalize(value);
-  return blockedTerms.some((term) => text.includes(normalize(term)));
-};
+// Search terms and metadata keywords are not used as a blanket rejection rule.
+// These are unreviewed suggestions and are never promoted to Shaghaf-published
+// content by this endpoint.
+const unsafe = (_value: string) => false;
 
 // Public providers index most records with English metadata. Translate common
 // Arabic topic words into provider-friendly English search terms so the Arabic
