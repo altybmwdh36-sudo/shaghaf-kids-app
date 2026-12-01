@@ -41,12 +41,9 @@ jobs:
         with:
           version: 2.58.5
 
-      - name: Sync required discovery and safety secrets
+      - name: Sync discovery invocation secret only
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           SHAGHAF_DISCOVERY_CRON_SECRET: ${{ secrets.SHAGHAF_DISCOVERY_CRON_SECRET }}
         run: |
           set -euo pipefail
@@ -54,82 +51,10 @@ jobs:
             echo "::error::Add SHAGHAF_DISCOVERY_CRON_SECRET to GitHub Actions secrets."
             exit 1
           fi
-          if [ -z "$GEMINI_API_KEY" ]; then
-            echo "::error::Add GEMINI_API_KEY. Full-media safety inspection is required before automatic publishing."
-            exit 1
-          fi
-          args=("SHAGHAF_DISCOVERY_CRON_SECRET=$SHAGHAF_DISCOVERY_CRON_SECRET" "GEMINI_API_KEY=$GEMINI_API_KEY")
-          [ -z "$GROQ_API_KEY" ] || args+=("GROQ_API_KEY=$GROQ_API_KEY")
-          [ -z "$OPENROUTER_API_KEY" ] || args+=("OPENROUTER_API_KEY=$OPENROUTER_API_KEY")
-          supabase secrets set "${args[@]}" --project-ref xdkrvwjkaazaybppxtzc
-          echo "Required discovery secret and Gemini inspection key synchronized."
-
-      - name: Disable in-app administrator permissions
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611300004_disable_app_admin_role.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
-            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Could not disable in-app administrator permissions (HTTP $status). Check database:write permission."
-            exit 1
-          fi
-          echo "Disabled in-app administrator permissions."
-
-      - name: Remove extra administrator discovery categories
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg query "$(cat supabase/migrations/202611300005_remove_admin_discovery_categories.sql)" '{query: $query}')"
-          response_file="$(mktemp)"
-          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
-            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary "$payload")"
-          if [ "$status" != "201" ]; then
-            cat "$response_file"
-            echo "::error::Could not remove extra administrator discovery categories (HTTP $status)."
-            exit 1
-          fi
-          echo "Removed extra administrator discovery categories."
+          supabase secrets set "SHAGHAF_DISCOVERY_CRON_SECRET=$SHAGHAF_DISCOVERY_CRON_SECRET" --project-ref xdkrvwjkaazaybppxtzc
+          echo "Synced invocation secret. Gemini is not required or called in diagnostic mode."
 
       - name: Deploy machine-only automatic discovery
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy discover-videos --project-ref xdkrvwjkaazaybppxtzc --no-verify-jwt --yes
-
-      - name: Run automatic discovery across every built-in category
-        env:
-          SUPABASE_URL: https://xdkrvwjkaazaybppxtzc.supabase.co
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          SHAGHAF_DISCOVERY_CRON_SECRET: ${{ secrets.SHAGHAF_DISCOVERY_CRON_SECRET }}
-        run: |
-          set -euo pipefail
-          if [ -z "$SUPABASE_ANON_KEY" ] || [ -z "$SHAGHAF_DISCOVERY_CRON_SECRET" ]; then
-            echo "::error::Set SUPABASE_ANON_KEY and SHAGHAF_DISCOVERY_CRON_SECRET in GitHub Actions secrets."
-            exit 1
-          fi
-
-          # Process one category per invocation to keep each Edge Function request bounded.
-          # There are 86 built-in categories in discover-videos/index.ts.
-          for offset in $(seq 0 85); do
-            payload="$(jq -n --argjson offset "$offset" '{batch_offset: $offset, batch_size: 1, max_per_section: 1}')"
-            echo "Discovering built-in categories starting at offset $offset"
-            curl --fail-with-body --silent --show-error --max-time 145 \
-              -X POST "$SUPABASE_URL/functions/v1/discover-videos" \
-              -H "Authorization: Bearer $SHAGHAF_DISCOVERY_CRON_SECRET" \
-              -H "apikey: $SUPABASE_ANON_KEY" \
-              -H "Content-Type: application/json" \
-              --data "$payload"
-            echo
-            sleep 2
-          done
