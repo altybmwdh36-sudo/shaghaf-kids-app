@@ -57,135 +57,6 @@ const requestJson = async (url: string, timeoutMs = 12000) => {
   return await response.json();
 };
 
-const YOU_MCP_URL = "https://api.you.com/mcp/free";
-const YOU_MCP_VERSION = "2025-03-26";
-
-function parseMcpResponse(raw: string): any {
-  const value = raw.trim();
-  if (!value) return null;
-  try { return JSON.parse(value); } catch { /* streamable HTTP may return SSE */ }
-  for (const event of value.split(/\r?\n\r?\n/)) {
-    const data = event.split(/\r?\n/)
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice(5).trim())
-      .join("\n");
-    if (!data || data === "[DONE]") continue;
-    try { return JSON.parse(data); } catch { /* inspect the next event */ }
-  }
-  return null;
-}
-
-async function youMcpPost(message: Record<string, unknown>, sessionId = ""): Promise<{ payload: any; sessionId: string }> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    "Accept": "application/json, text/event-stream",
-    "MCP-Protocol-Version": YOU_MCP_VERSION,
-  };
-  if (sessionId) headers["Mcp-Session-Id"] = sessionId;
-  const response = await fetch(YOU_MCP_URL, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(message),
-    signal: AbortSignal.timeout(18000),
-  });
-  const nextSession = response.headers.get("Mcp-Session-Id") || sessionId;
-  const raw = await response.text();
-  if (!response.ok) throw new Error("You.com MCP HTTP " + response.status);
-  return { payload: parseMcpResponse(raw), sessionId: nextSession };
-}
-
-function youtubeIdFromUrl(value: string): string {
-  try {
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase().replace(/^www\./, "");
-    if (host === "youtu.be") return url.pathname.split("/").filter(Boolean)[0] ?? "";
-    if (host !== "youtube.com" && host !== "m.youtube.com") return "";
-    if (url.pathname === "/watch") return url.searchParams.get("v") ?? "";
-    const match = url.pathname.match(/^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{6,})/);
-    return match?.[1] ?? "";
-  } catch { return ""; }
-}
-
-async function youSearchVideos(originalQuery: string, translatedQuery: string): Promise<Video[]> {
-  const query = clean(originalQuery + " " + translatedQuery + " site:youtube.com/watch OR site:youtu.be", 300);
-  if (query.length < 5) return [];
-  const initialized = await youMcpPost({
-    jsonrpc: "2.0",
-    id: 1,
-    method: "initialize",
-    params: {
-      protocolVersion: YOU_MCP_VERSION,
-      capabilities: {},
-      clientInfo: { name: "shaghaf-free-media-search", version: "1.0.0" },
-    },
-  });
-  if (initialized?.payload?.error) throw new Error("You.com MCP initialization failed");
-  await youMcpPost({
-    jsonrpc: "2.0",
-    method: "notifications/initialized",
-    params: {},
-  }, initialized.sessionId);
-  const called = await youMcpPost({
-    jsonrpc: "2.0",
-    id: 2,
-    method: "tools/call",
-    params: {
-      name: "you-search",
-      arguments: { query, count: 10, safesearch: "strict" },
-      _meta: {
-        "com.you.com/search": {
-          count: 10,
-          country: "YE",
-          language: "AR",
-          safesearch: "strict",
-        },
-      },
-    },
-  }, initialized.sessionId);
-  const result = called?.payload?.result;
-  if (called?.payload?.error || result?.isError) throw new Error("You.com search tool failed");
-  let data: any = result?.structuredContent ?? null;
-  if (!data && Array.isArray(result?.content)) {
-    const textPart = result.content.find((part: any) => part?.type === "text" && typeof part?.text === "string");
-    if (textPart) {
-      try { data = JSON.parse(textPart.text); } catch { data = null; }
-    }
-  }
-  const rows = Array.isArray(data?.results?.web) ? data.results.web :
-    Array.isArray(data?.web) ? data.web : [];
-  const videos: Video[] = [];
-  for (const row of rows) {
-    const pageUrl = clean(row?.url, 1200);
-    const title = clean(row?.title, 180);
-    const snippets = Array.isArray(row?.snippets) ? row.snippets.join(" ") : "";
-    const description = clean(row?.description ?? snippets, 600);
-    if (!pageUrl || !title || !safeVideoText(title, description)) continue;
-    const youtubeId = youtubeIdFromUrl(pageUrl);
-    if (youtubeId) {
-      videos.push({
-        title,
-        description,
-        category: "فيديوهات تعليمية وثقافية",
-        thumbnail: "https://img.youtube.com/vi/" + youtubeId + "/hqdefault.jpg",
-        videoUrl: "https://www.youtube.com/watch?v=" + youtubeId,
-        source: "You.com / YouTube",
-      });
-      continue;
-    }
-    if (asVideo(pageUrl) && /\.(mp4|m4v|webm)(?:$|\?)/i.test(pageUrl)) {
-      videos.push({
-        title,
-        description,
-        category: "فيديوهات من نتائج البحث",
-        thumbnail: clean(row?.thumbnail_url ?? row?.image, 1000),
-        videoUrl: pageUrl,
-        source: "You.com Search",
-      });
-    }
-  }
-  return videos;
-}
-
 const asVideo = (value: unknown): value is string => typeof value === "string" && value.startsWith("https://");
 const safeVideoText = (title: string, description: string) => title.length > 0 && !unsafe(title + " " + description);
 
@@ -582,9 +453,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     const diagnosticMode = true;
     const searchQuery = providerQuery(q);
-    const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress", "PeerTube", "Pexels", "Pixabay", "You.com Search"];
-    // You.com MCP repeatedly failed its handshake in live tests. Keep it visible
-    // in diagnostics but do not spend another outbound request until repaired.
+    const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress", "PeerTube", "Pexels", "Pixabay"];
     const providers = await Promise.allSettled([
       internetArchive(searchQuery),
       wikimedia(searchQuery),
@@ -600,16 +469,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
       results: provider.status === "fulfilled" ? provider.value.length : 0,
       ...(provider.status === "rejected" ? { error: clean(String(provider.reason?.message ?? provider.reason), 180) } : {}),
     }));
-    sourceDiagnostics.push({ source: "You.com Search", status: "disabled", results: 0, error: "Paused after repeated MCP handshake failures" });
     const items: Video[] = [];
     const seen = new Set<string>();
     for (const provider of providers) {
       if (provider.status !== "fulfilled") continue;
       for (const item of provider.value) {
         const url = item.videoUrl.trim();
-        const peerTubeStream = item.source === "PeerTube";
         const youtubeWatchUrl = youtubeIdFromUrl(url).length > 0;
-        if (!url.startsWith("https://") || (!peerTubeStream && !youtubeWatchUrl &&
+        if (!url.startsWith("https://") || (!youtubeWatchUrl &&
             !/\.(mp4|m4v|webm|m3u8)(?:$|\?)/i.test(url))) continue;
         if (unsafe(item.title + " " + item.description)) continue;
         if (seen.has(url)) continue;
