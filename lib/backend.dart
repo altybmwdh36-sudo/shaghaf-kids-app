@@ -6,11 +6,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const shaghafSupabaseUrl = 'https://xdkrvwjkaazaybppxtzc.supabase.co';
 const shaghafSupabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
-// Shaghaf's active feed uses direct free-source discovery. It intentionally bypasses
-// legacy publication/admin queues while retaining metadata and playback safety filters.
+// Release builds explicitly enable direct free-source discovery in the Android workflow.
+// Tests and other builds remain in the standard mode unless the flag is supplied.
 const bool shaghafDiagnosticMode = bool.fromEnvironment(
   'SHAGHAF_DIAGNOSTIC_MODE',
-  defaultValue: true,
+  defaultValue: false,
 );
 
 bool get shaghafBackendConfigured => shaghafSupabaseAnonKey.isNotEmpty;
