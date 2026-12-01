@@ -6,6 +6,8 @@ concurrency:
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
   push:
     branches: [main]
     paths:
@@ -39,24 +41,28 @@ jobs:
         with:
           version: 2.58.5
 
-      - name: Sync optional free AI fallback keys
+      - name: Sync required discovery and safety secrets
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SHAGHAF_DISCOVERY_CRON_SECRET: ${{ secrets.SHAGHAF_DISCOVERY_CRON_SECRET }}
         run: |
           set -euo pipefail
-          args=()
-          [ -z "$GEMINI_API_KEY" ] || args+=("GEMINI_API_KEY=$GEMINI_API_KEY")
+          if [ -z "$SHAGHAF_DISCOVERY_CRON_SECRET" ]; then
+            echo "::error::Add SHAGHAF_DISCOVERY_CRON_SECRET to GitHub Actions secrets."
+            exit 1
+          fi
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::Add GEMINI_API_KEY. Full-media safety inspection is required before automatic publishing."
+            exit 1
+          fi
+          args=("SHAGHAF_DISCOVERY_CRON_SECRET=$SHAGHAF_DISCOVERY_CRON_SECRET" "GEMINI_API_KEY=$GEMINI_API_KEY")
           [ -z "$GROQ_API_KEY" ] || args+=("GROQ_API_KEY=$GROQ_API_KEY")
           [ -z "$OPENROUTER_API_KEY" ] || args+=("OPENROUTER_API_KEY=$OPENROUTER_API_KEY")
-          if [ "${#args[@]}" -gt 0 ]; then
-            supabase secrets set "${args[@]}" --project-ref xdkrvwjkaazaybppxtzc
-            echo "Optional free AI fallback keys synchronized."
-          else
-            echo "No optional AI fallback keys configured; existing providers remain unchanged."
-          fi
+          supabase secrets set "${args[@]}" --project-ref xdkrvwjkaazaybppxtzc
+          echo "Required discovery secret and Gemini inspection key synchronized."
 
       - name: Disable in-app administrator permissions
         env:
@@ -101,8 +107,7 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy discover-videos --project-ref xdkrvwjkaazaybppxtzc --no-verify-jwt --yes
 
-      - name: Run automatic discovery across every built-in category (temporarily paused for app diagnostics)
-        if: false
+      - name: Run automatic discovery across every built-in category
         env:
           SUPABASE_URL: https://xdkrvwjkaazaybppxtzc.supabase.co
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -114,9 +119,10 @@ jobs:
             exit 1
           fi
 
-          # Process all categories in small batches to stay within Edge Function time limits.
-          for offset in $(seq 0 8 80); do
-            payload="$(jq -n --argjson offset "$offset" '{batch_offset: $offset, batch_size: 8, max_per_section: 1}')"
+          # Process one category per invocation to keep each Edge Function request bounded.
+          # There are 86 built-in categories in discover-videos/index.ts.
+          for offset in $(seq 0 85); do
+            payload="$(jq -n --argjson offset "$offset" '{batch_offset: $offset, batch_size: 1, max_per_section: 1}')"
             echo "Discovering built-in categories starting at offset $offset"
             curl --fail-with-body --silent --show-error --max-time 145 \
               -X POST "$SUPABASE_URL/functions/v1/discover-videos" \
