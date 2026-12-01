@@ -300,21 +300,26 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   // Read the shared database feed populated automatically by daily discovery.
   Future<List<ShaghafVideo>> _fetchPersistedDiscoveredVideos() async {
     try {
+      // Restore only videos explicitly approved and published by Shaghaf.
+      // The discovery staging table may contain unreviewed provider results and
+      // must never be treated as a safe/offline playback feed.
       final rows = await Supabase.instance.client
-          .from('shaghaf_discovered_videos')
-          .select('title,description,category,thumbnail_url,video_url,source_name')
-          .eq('is_active', true)
-          .order('last_seen_at', ascending: false)
+          .from('videos')
+          .select('title,description,category,language,video_url,created_at')
+          .eq('status', 'published')
+          .order('created_at', ascending: false)
           .limit(60);
       return (rows as List).map<ShaghafVideo>((row) {
         final data = Map<String, dynamic>.from(row as Map);
+        final url = (data['video_url'] ?? '').toString();
+        final youtubeId = YoutubePlayer.convertUrlToId(url);
         return ShaghafVideo(
           title: (data['title'] ?? '').toString(),
           description: (data['description'] ?? '').toString(),
           category: (data['category'] ?? 'محتوى مفتوح').toString(),
-          thumbnail: (data['thumbnail_url'] ?? '').toString(),
-          videoUrl: (data['video_url'] ?? '').toString(),
-          sourceName: (data['source_name'] ?? 'مصدر مجاني').toString() + ' • محفوظ تلقائياً في شغف',
+          thumbnail: youtubeId == null ? '' : 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg',
+          videoUrl: url,
+          sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString() + ' • محفوظ تلقائياً',
         );
       }).where((video) => video.title.isNotEmpty &&
           _isSupportedPlaybackUrl(video.videoUrl) &&
