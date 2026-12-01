@@ -444,7 +444,7 @@ Deno.serve(async (req) => {
 
   async function saveCandidate(candidate: {
     title: string; description: string; category: string; url: string;
-    language?: string; source: string; licenseApproved?: boolean; platformSafe?: boolean;
+    language?: string; source: string; licenseApproved?: boolean; platformSafe?: boolean; trustedSource?: boolean;
   }) {
     discoveryStats.candidates.examined++;
     if (!candidate.title || !candidate.url) return;
@@ -469,12 +469,25 @@ Deno.serve(async (req) => {
     };
     let moderationCheckedAt: string | null = null;
     const categoryEligible = Object.prototype.hasOwnProperty.call(SECTIONS, candidate.category);
+    const trustedNasaMedia = candidate.trustedSource === true &&
+      candidate.source === "NASA Image and Video Library" &&
+      Object.values(SECTIONS).some((section) => section.category === candidate.category && !!section.nasa) &&
+      /^https:\/\/images-assets\.nasa\.gov\/video\/[a-zA-Z0-9_./-]+\.mp4(?:\?.*)?$/i.test(candidate.url);
+    if (trustedNasaMedia && categoryEligible && !metadataFlagged) {
+      status = "published";
+      moderationProvider = "trusted-source-policy (Gemini paused)";
+      moderationResult = {
+        decision: "trusted_source_auto_publish",
+        reason: "official_nasa_media",
+        details: "نُشر تلقائياً من مكتبة NASA الرسمية ضمن قسم علمي معتمد دون انتظار Gemini أو موافقة المدير.",
+      };
+    }
     const geminiKey = !GEMINI_SCREENING_TEMPORARILY_DISABLED && Deno.env.get("GEMINI_API_KEY");
 
     // One authoritative pass inspects the actual supported video and its audio.
     // Optional text-classifier providers are deliberately NOT a prerequisite:
     // their quota outages must not strand otherwise inspectable candidates.
-    if (!metadataFlagged && categoryEligible && candidate.licenseApproved === true && geminiKey) {
+    if (status !== "published" && !metadataFlagged && categoryEligible && candidate.licenseApproved === true && geminiKey) {
       try {
         const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description, candidate.category);
         moderationProvider = "Gemini full-video inspection";
@@ -496,6 +509,8 @@ Deno.serve(async (req) => {
         moderationResult = { ...moderationResult, decision:"review", reason:"video_inspection_unavailable",
           details:e instanceof Error ? e.message.slice(0,300) : "تعذر إكمال فحص الفيديو؛ سيبقى محجوزاً." };
       }
+    } else if (status === "published") {
+      // Trusted official NASA item already passed the restricted source policy.
     } else if (metadataFlagged) {
       moderationResult = { ...moderationResult, reason:"metadata_flagged",
         details:"ظهر مؤشر يحتاج تحققاً؛ لم يُنشر الفيديو ولم يُرفض اعتماداً على كلمة منفردة." };
@@ -722,7 +737,7 @@ Deno.serve(async (req) => {
             /^https:\/\/images-assets\.nasa\.gov\/video\/[a-zA-Z0-9_./-]+\.mp4(?:\?.*)?$/i.test(v)) : null;
           if (typeof direct !== "string") continue;
           discoveryStats.nasa.eligible++;
-          await saveCandidate({ title, description, category: section.category, url: direct, language: "الإنجليزية", source: "NASA Image and Video Library" });
+          await saveCandidate({ title, description, category: section.category, url: direct, language: "الإنجليزية", source: "NASA Image and Video Library", trustedSource: true });
         }
       } catch (e) {
         discoveryStats.nasa.errors++;
