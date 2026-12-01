@@ -594,6 +594,27 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       });
     }
     try {
+      // Diagnostic mode: the discovery feed must not depend on Supabase,
+      // published rows, admin review, or the saved-video tables.
+      // Fetch live external results immediately and keep the basic safety
+      // and supported-playback URL filters inside the provider pipeline.
+      if (shaghafDiagnosticMode) {
+        final term = query.trim().isEmpty ? 'تعليم وعلوم للأطفال' : query.trim();
+        final suggestions = await _fetchExternalSuggestions(term);
+        if (mounted) {
+          setState(() {
+            remoteVideos = suggestions;
+            isExternalSuggestions = suggestions.isNotEmpty;
+            hasMoreRemote = false;
+            connected = true;
+            connectionMessage = suggestions.isEmpty
+                ? 'لم تصل نتائج مباشرة الآن. جرّب تحديث الصفحة أو بحثاً آخر.'
+                : 'فيديوهات مباشرة من مصادر خارجية؛ ليست منشورات تحريرية من شغف.';
+          });
+        }
+        return;
+      }
+
       // Initialize the backend after the screen has already entered its loading
       // state, so users never mistake a slow startup for an empty library.
       if (!shaghafBackendReady && shaghafBackendConfigured) {
