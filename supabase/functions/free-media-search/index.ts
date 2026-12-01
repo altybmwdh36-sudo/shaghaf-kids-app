@@ -213,9 +213,11 @@ async function peerTube(q: string): Promise<Video[]> {
           ...(Array.isArray(details?.files) ? details.files : []),
           ...playlists.flatMap((p: any) => Array.isArray(p?.files) ? p.files : []),
         ];
+        // The Android player needs a directly addressable media path.
+        // A MIME type alone is not enough: some PeerTube API URLs are web pages,
+        // not playable streams. Keep only direct MP4 files or HLS playlists.
         const file = files.filter((f: any) => asVideo(f?.fileUrl) &&
-          (String(f?.mimeType ?? "").toLowerCase().includes("video/mp4") ||
-           /\.mp4(?:$|\?)/i.test(String(f.fileUrl))))
+          /\.mp4(?:$|\?)/i.test(String(f.fileUrl)))
           .sort((a: any, b: any) => (a?.resolution?.id ?? 9999) - (b?.resolution?.id ?? 9999))[0];
         const videoUrl = file?.fileUrl ?? playlist?.playlistUrl;
         if (!asVideo(videoUrl)) return null;
