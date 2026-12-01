@@ -141,7 +141,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   // Keep a small on-device copy of already-published metadata. This lets
   // the feed remain browsable when Supabase is temporarily unavailable.
   static const String _feedCacheKey = 'shaghaf_published_feed_cache_v1';
-  static const int _maxCachedFeedItems = 80;
 
   Future<List<ShaghafVideo>> _readPublishedFeedCache() async {
     try {
