@@ -52,7 +52,8 @@ jobs:
               continue
             fi
             count="$(jq '.items | length' response.json)"
+            saved="$(jq -r '.savedCount // 0' response.json)"
             you_status="$(jq -r '.sourceDiagnostics[]? | select(.source == "You.com Search") | .status' response.json | head -n 1)"
             you_count="$(jq -r '.sourceDiagnostics[]? | select(.source == "You.com Search") | .results' response.json | head -n 1)"
-            echo "Playable suggestions: $count | You.com status: ${you_status:-not reported} | You.com videos: ${you_count:-0}"
+            echo "Playable suggestions: $count | Saved/updated in Shaghaf: $saved | You.com status: ${you_status:-not reported} | You.com videos: ${you_count:-0}"
           done
