@@ -63,15 +63,13 @@ jobs:
       - name: Clear legacy video inventory exactly once
         if: github.event_name == 'push' && github.event.head_commit.message == 'Clear legacy video inventory once'
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           SHAGHAF_DISCOVERY_CRON_SECRET: ${{ secrets.SHAGHAF_DISCOVERY_CRON_SECRET }}
         run: |
           set -euo pipefail
-          test -n "$SUPABASE_URL"
           test -n "$SUPABASE_ANON_KEY"
           test -n "$SHAGHAF_DISCOVERY_CRON_SECRET"
-          curl --fail-with-body --silent --show-error -X POST "$SUPABASE_URL/functions/v1/discover-videos" \
+          curl --fail-with-body --silent --show-error -X POST "https://xdkrvwjkaazaybppxtzc.supabase.co/functions/v1/discover-videos" \
             -H "Authorization: Bearer $SHAGHAF_DISCOVERY_CRON_SECRET" \
             -H "apikey: $SUPABASE_ANON_KEY" \
             -H "Content-Type: application/json" \
