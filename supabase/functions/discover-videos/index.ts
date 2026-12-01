@@ -500,7 +500,7 @@ Deno.serve(async (req) => {
     if (categoryEligible && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
       try {
         const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description, candidate.category);
-        moderationProvider = metadataDecision.provider + " + Gemini full-video inspection";
+        moderationProvider = (metadataDecision?.provider ?? "Gemini") + " + Gemini full-video inspection";
         moderationCheckedAt = new Date().toISOString();
         moderationResult = { ...metadataDecision, ...decision, decision: decision.safe && decision.categoryMatch &&
           decision.suitabilityScore >= 68 && decision.confidence >= 0.80 && decision.concerns.length === 0
