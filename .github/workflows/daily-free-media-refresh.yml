@@ -1,8 +1,6 @@
-name: Daily Shaghaf free video discovery
+name: Manual Shaghaf free video cache warm-up
 
 on:
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,7 +20,7 @@ jobs:
             exit 1
           fi
 
-      - name: Refresh daily topic searches and cache results
+      - name: Manually warm shared search cache when needed
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
@@ -52,8 +50,8 @@ jobs:
               continue
             fi
             count="$(jq '.items | length' response.json)"
-            saved="$(jq -r '.savedCount // 0' response.json)"
+            cache="$(jq -r '.cache // "not reported"' response.json)"
             you_status="$(jq -r '.sourceDiagnostics[]? | select(.source == "You.com Search") | .status' response.json | head -n 1)"
             you_count="$(jq -r '.sourceDiagnostics[]? | select(.source == "You.com Search") | .results' response.json | head -n 1)"
-            echo "Playable suggestions: $count | Saved/updated in Shaghaf: $saved | You.com status: ${you_status:-not reported} | You.com videos: ${you_count:-0}"
+            echo "Playable suggestions: $count | Cache: $cache | You.com status: ${you_status:-not reported} | You.com videos: ${you_count:-0}"
           done
