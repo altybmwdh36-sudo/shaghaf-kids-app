@@ -519,6 +519,21 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       remoteVideos = [];
     });
     try {
+      // Diagnostic APK: bypass the Shaghaf published-feed/admin-review path and
+      // exercise direct provider search. Safety keyword filtering remains enabled.
+      if (shaghafDiagnosticMode) {
+        final suggestions = await _fetchExternalSuggestions(term);
+        if (mounted) setState(() {
+          remoteVideos = suggestions;
+          isExternalSuggestions = suggestions.isNotEmpty;
+          hasMoreRemote = false;
+          connected = suggestions.isNotEmpty;
+          connectionMessage = suggestions.isNotEmpty
+              ? 'وضع الاختبار: نتائج مباشرة من المصادر الخارجية دون انتظار مراجعة المدير.'
+              : 'وضع الاختبار: لم تصل نتائج من المصادر الخارجية. تحقق من خدمة البحث والاتصال.';
+        });
+        return;
+      }
       if (!shaghafBackendReady && shaghafBackendConfigured) await initializeShaghafBackend();
       if (!shaghafBackendReady) throw StateError('Shaghaf backend is not ready');
       List<dynamic> rows;
@@ -610,6 +625,21 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       });
     }
     try {
+      // Diagnostic APK bypasses published rows and any manager-approval queue.
+      // It tests direct provider discovery only; content keyword safeguards remain on.
+      if (shaghafDiagnosticMode) {
+        final suggestions = await _fetchExternalSuggestions(query);
+        if (mounted) setState(() {
+          remoteVideos = suggestions;
+          isExternalSuggestions = suggestions.isNotEmpty;
+          hasMoreRemote = false;
+          connected = suggestions.isNotEmpty;
+          connectionMessage = suggestions.isNotEmpty
+              ? 'وضع الاختبار: فيديوهات مباشرة من المصادر الخارجية دون مراجعة المدير.'
+              : 'وضع الاختبار: لم تصل نتائج. تحقق من اتصال الإنترنت وخدمة البحث.';
+        });
+        return;
+      }
       // Initialize the backend after the screen has already entered its loading
       // state, so users never mistake a slow startup for an empty library.
       if (!shaghafBackendReady && shaghafBackendConfigured) {
@@ -772,6 +802,21 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('اكتشف وشاهد', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
+                if (shaghafDiagnosticMode) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF1CC),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'نسخة تشخيصية مؤقتة: تم تجاوز مراجعة المدير ومسار الفيديوهات المنشورة. فلاتر البحث الأساسية ما زالت مفعّلة.',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 5),
                 Text(connected ? 'فيديوهات من شغف ومصادر فيديو متنوعة' : 'اكتشف المحتوى المفيد عبر الإنترنت', style: const TextStyle(color: Colors.black54)),
                 if (loadingRemote) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
