@@ -323,7 +323,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           category: category,
           thumbnail: (data['thumbnail'] ?? '').toString(),
           videoUrl: url,
-          sourceName: 'YouTube • مقترح خارجي غير معتمد من شغف',
+          sourceName: 'YouTube',
         );
       }).where((video) => video.title.isNotEmpty &&
           YoutubePlayer.convertUrlToId(video.videoUrl) != null).toList();
@@ -385,7 +385,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               category: (data['category'] ?? 'محتوى مفتوح').toString(),
               thumbnail: (data['thumbnail'] ?? '').toString(),
               videoUrl: (data['videoUrl'] ?? '').toString().trim(),
-              sourceName: '$source • مقترح خارجي غير معتمد من شغف',
+              sourceName: '$source',
             );
           }).where((video) => video.title.isNotEmpty &&
               video.videoUrl.startsWith('https://') &&
@@ -462,6 +462,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
 
   // Members search only videos that have passed Shaghaf's admin review.
+  // PRIVATE TEST MODE: bypass Shaghaf admin publication/review and database feeds.
+  // Discover directly from configured external providers; retain playback URL checks.
   Future<void> searchVideos(String searchTerm) async {
     final term = searchTerm.trim();
     if (term.isEmpty) return;
@@ -469,215 +471,75 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     unawaited(recordShaghafBrowseEvent('search', category: 'بحث الفيديوهات'));
     setState(() {
       query = term;
-      _publishedOffset = 0;
       loadingRemote = true;
       isExternalSuggestions = false;
       connectionMessage = null;
       remoteVideos = [];
     });
     try {
-      if (!shaghafBackendReady && shaghafBackendConfigured) await initializeShaghafBackend();
-      if (!shaghafBackendReady) throw StateError('Shaghaf backend is not ready');
-      List<dynamic> rows;
-      try {
-        rows = await Supabase.instance.client.rpc('search_published_videos', params: {
-          'p_query': term, 'p_category': null, 'p_limit': _pageSize, 'p_offset': 0,
-        }) as List<dynamic>;
-      } catch (_) {
-        // Keep published-video search working if the optional RPC is not deployed.
-        // The fallback still reads only rows explicitly approved by Shaghaf.
-        final safeTerm = term.replaceAll(RegExp(r'[,()%_*]'), ' ').trim();
-        rows = await Supabase.instance.client
-            .from('videos')
-            .select('title,description,category,language,video_url,created_at')
-            .eq('status', 'published')
-            .or('title.ilike.%' + safeTerm + '%,description.ilike.%' + safeTerm + '%,category.ilike.%' + safeTerm + '%')
-            .order('created_at', ascending: false)
-            .limit(_pageSize);
-      }
-      final found = rows.map<ShaghafVideo>((row) {
-        final data = Map<String, dynamic>.from(row as Map);
-        final url = (data['video_url'] ?? '').toString().trim();
-        final youtubeId = YoutubePlayer.convertUrlToId(url);
-        return ShaghafVideo(
-          title: (data['title'] ?? '').toString(),
-          description: (data['description'] ?? '').toString(),
-          category: (data['category'] ?? 'متنوع').toString(),
-          thumbnail: youtubeId == null ? '' : 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg',
-          videoUrl: url,
-          sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString(),
-        );
-      }).where((video) => video.title.isNotEmpty && _isSupportedPlaybackUrl(video.videoUrl)).toList();
-      found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
-      _publishedOffset = rows.length;
-      // Always ask the free external providers too; published Shaghaf
-      // results must never prevent the feed from being filled.
-      final suggestions = await _fetchExternalSuggestions(term);
-      final seenUrls = <String>{};
-      final combined = <ShaghafVideo>[
-        ...found.where((video) => seenUrls.add(video.videoUrl)),
-        ...suggestions.where((video) => seenUrls.add(video.videoUrl)),
-      ];
-      if (mounted && requestId == _requestSequence) setState(() {
-        remoteVideos = combined;
-        isExternalSuggestions = suggestions.isNotEmpty;
-        hasMoreRemote = found.isNotEmpty && rows.length == _pageSize;
-        connected = true;
-        connectionMessage = combined.isEmpty
-          ? 'لا توجد نتائج من شغف أو مصادر الفيديو المتنوعة لهذا البحث حالياً.'
-          : suggestions.isNotEmpty
-              ? 'نعرض فيديوهات شغف المنشورة أولاً، ثم مقترحات خارجية غير مراجعة.'
-              : 'هذه نتائج منشورة بعد مراجعة شغف.';
+      final results = await _fetchExternalSuggestions(term);
+      if (!mounted || requestId != _requestSequence) return;
+      setState(() {
+        remoteVideos = results;
+        isExternalSuggestions = results.isNotEmpty;
+        hasMoreRemote = false;
+        connected = results.isNotEmpty;
+        connectionMessage = results.isEmpty
+            ? 'لم تُعثر على فيديوهات قابلة للتشغيل لهذا البحث حالياً.'
+            : 'وضع الاختبار: النتائج تُجلب مباشرة من مصادر الفيديو المتاحة.';
       });
     } catch (e) {
-      final suggestions = await _fetchExternalSuggestions(term);
-      if (mounted && requestId == _requestSequence) setState(() {
-        remoteVideos = suggestions;
-        isExternalSuggestions = suggestions.isNotEmpty;
-        hasMoreRemote = false;
-        connected = false;
-        connectionMessage = suggestions.isNotEmpty
-            ? 'هذه مقترحات من مصادر خارجية وليست فيديوهات منشورة أو مراجعة من شغف.'
-            : 'تعذّر البحث حالياً. تحقق من اتصال الإنترنت وإعداد خدمة البحث.';
-      });
+      if (mounted && requestId == _requestSequence) {
+        setState(() {
+          remoteVideos = [];
+          isExternalSuggestions = false;
+          hasMoreRemote = false;
+          connected = false;
+          connectionMessage = 'تعذّر جلب نتائج الفيديو. تحقق من الاتصال بخدمة البحث.';
+        });
+      }
     } finally {
       if (mounted && requestId == _requestSequence) {
         setState(() => loadingRemote = false);
       }
     }
   }
+
+  // PRIVATE TEST MODE: do not query the admin-reviewed videos table or RPC.
+  // This isolates provider discovery and playback from Shaghaf management workflows.
   Future<void> refreshOnlineVideos({bool loadMore = false}) async {
     if (loadingRemote) return;
     final requestId = ++_requestSequence;
-    if (!loadMore) _publishedOffset = 0;
     if (mounted) {
       setState(() {
         loadingRemote = true;
         connectionMessage = null;
+        if (!loadMore) remoteVideos = [];
       });
     }
     try {
-      // Initialize the backend after the screen has already entered its loading
-      // state, so users never mistake a slow startup for an empty library.
-      if (!shaghafBackendReady && shaghafBackendConfigured) {
-        await initializeShaghafBackend();
-        for (var attempt = 0; attempt < 30 && !shaghafBackendReady; attempt++) {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-        }
-      }
-      if (!shaghafBackendReady) {
-        throw StateError('Shaghaf backend is not ready');
-      }
-
-      final client = Supabase.instance.client;
-      final offset = loadMore ? _publishedOffset : 0;
-      List<dynamic> rows;
-
-      // Prefer the paginated search RPC. If it has not been deployed in the
-      // connected Supabase project yet, fall back to the published table query.
-      try {
-        rows = await client.rpc('search_published_videos', params: {
-          'p_query': query.trim(),
-          'p_category': null,
-          'p_limit': _pageSize,
-          'p_offset': offset,
-        }) as List<dynamic>;
-      } catch (_) {
-        final safeTerm = query.trim().replaceAll(RegExp(r'[,()%_*]'), ' ').trim();
-        final publishedQuery = client
-            .from('videos')
-            .select('title,description,category,language,video_url,created_at')
-            .eq('status', 'published');
-        if (safeTerm.isEmpty) {
-          rows = await publishedQuery
-              .order('created_at', ascending: false)
-              .range(offset, offset + _pageSize - 1);
-        } else {
-          rows = await publishedQuery
-              .or('title.ilike.%' + safeTerm + '%,description.ilike.%' + safeTerm + '%,category.ilike.%' + safeTerm + '%')
-              .order('created_at', ascending: false)
-              .range(offset, offset + _pageSize - 1);
-        }
-      }
-
-      final libraryItems = rows.map<ShaghafVideo>((row) {
-        final data = Map<String, dynamic>.from(row);
-        final videoUrl = (data['video_url'] ?? '').toString().trim();
-        final youtubeId = YoutubePlayer.convertUrlToId(videoUrl);
-        return ShaghafVideo(
-          title: (data['title'] ?? '').toString(),
-          description: (data['description'] ?? '').toString(),
-          category: (data['category'] ?? 'متنوع').toString(),
-          thumbnail: youtubeId == null
-              ? ''
-              : 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg',
-          videoUrl: videoUrl,
-          sourceName: 'مكتبة شغف • ${data['language'] ?? 'العربية'}',
-        );
-      }).where((video) =>
-          video.title.isNotEmpty &&
-          _isSupportedPlaybackUrl(video.videoUrl)).toList();
-      libraryItems.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
-      _publishedOffset = offset + rows.length;
-
-      // Cache only rows returned by the published-only query/RPC.
-      if (libraryItems.isNotEmpty) await _savePublishedFeedCache(libraryItems);
-
-      // On the first page, always combine Shaghaf publications with the
-      // free external providers. Keep Shaghaf items first and deduplicate URLs.
-      final items = libraryItems;
-      final suggestions = loadMore ? <ShaghafVideo>[] : await _fetchExternalSuggestions(query);
-      final seenUrls = loadMore
-          ? <String>{...remoteVideos.map((v) => v.videoUrl)}
-          : <String>{};
-      final combined = loadMore
-          ? <ShaghafVideo>[
-              ...remoteVideos,
-              ...items.where((video) => seenUrls.add(video.videoUrl)),
-            ]
-          : <ShaghafVideo>[
-              ...items.where((video) => seenUrls.add(video.videoUrl)),
-              ...suggestions.where((video) => seenUrls.add(video.videoUrl)),
-            ];
-
+      final results = loadMore
+          ? <ShaghafVideo>[]
+          : await _fetchExternalSuggestions(query);
+      if (!mounted || requestId != _requestSequence) return;
+      setState(() {
+        remoteVideos = results;
+        isExternalSuggestions = results.isNotEmpty;
+        hasMoreRemote = false;
+        connected = results.isNotEmpty;
+        connectionMessage = results.isEmpty
+            ? 'لم تُعثر على فيديوهات قابلة للتشغيل من المصادر المتاحة حالياً.'
+            : 'وضع الاختبار: نتائج مباشرة من مصادر الفيديو، دون مسار اعتماد إدارة شغف.';
+      });
+    } catch (e) {
       if (mounted && requestId == _requestSequence) {
         setState(() {
-          remoteVideos = combined;
-          isExternalSuggestions = combined.any((v) => v.sourceName.contains('مقترح خارجي'));
-          hasMoreRemote = items.isNotEmpty && rows.length == _pageSize;
-          connected = true;
-          if (remoteVideos.isEmpty) {
-            connectionMessage = 'لا توجد فيديوهات متاحة حالياً من شغف أو مصادر الفيديو المتنوعة.';
-          } else if (isExternalSuggestions) {
-            connectionMessage = 'فيديوهات شغف المنشورة أولاً، تليها مقترحات خارجية لم تُراجع أو تُنشر من شغف.';
-          } else {
-            connectionMessage = 'هذه فيديوهات شغف المنشورة.';
-          }
-        });
-      }
-    } catch (e) {
-      final suggestions = await _fetchExternalSuggestions(query);
-      if (suggestions.isNotEmpty && mounted && requestId == _requestSequence) {
-        setState(() {
-          remoteVideos = suggestions;
-          isExternalSuggestions = true;
+          remoteVideos = [];
+          isExternalSuggestions = false;
           hasMoreRemote = false;
           connected = false;
-          connectionMessage = 'تعذر خادم شغف؛ نعرض مقترحات خارجية، وهي غير مراجعة أو منشورة من شغف.';
+          connectionMessage = 'تعذّر جلب الفيديوهات من مصادر البحث.';
         });
-      } else {
-        await _showCachedFeedIfAvailable();
-        if (mounted && requestId == _requestSequence) {
-          final detail = e is PostgrestException
-              ? 'قاعدة البيانات (' + (e.code ?? 'بدون رمز') + '): ' + e.message
-              : 'نوع الخطأ: ' + e.runtimeType.toString();
-          setState(() {
-            connected = false;
-            connectionMessage = remoteVideos.isNotEmpty
-                ? 'الاتصال بالخادم متوقف مؤقتاً؛ نعرض بيانات محفوظة من فيديوهات سبق نشرها. قد لا تعمل بعض الروابط حتى عودة المصدر.'
-                : 'تعذّر جلب الفيديوهات من خادم شغف. ' + detail;
-          });
-        }
       }
     } finally {
       if (mounted && requestId == _requestSequence) {
@@ -802,9 +664,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                             decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(6)),
                             child: Text(
-                              video.sourceName.contains('مقترح خارجي غير معتمد')
-                                  ? 'مقترح للمراجعة'
-                                  : 'شاهد الآن',
+                              'شاهد الآن',
                               style: const TextStyle(color: Colors.white, fontSize: 11),
                             ),
                           )),
@@ -852,7 +712,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             SliverFillRemaining(hasScrollBody: false, child: Center(child: Text(showSavedOnly ? 'لا توجد فيديوهات محفوظة بعد. اضغط علامة الحفظ على أي فيديو لإضافته هنا.' : (isExternalSuggestions ? 'لا توجد نتائج لهذا البحث. جرّب كلمات أخرى.' : 'لا توجد فيديوهات متاحة حالياً. جرّب تحديث الصفحة أو تغيير كلمات البحث.')))),
           const SliverToBoxAdapter(child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 22),
-            child: Text('تُميّز شغف بوضوح بين الفيديوهات المنشورة بعد المراجعة والمقترحات الخارجية التي لم تعتمدها المنصة.',
+            child: Text('وضع الاختبار: جلب الفيديوهات مباشرة من المصادر الخارجية لاختبار العرض والتشغيل.',
               textAlign: TextAlign.center, style: TextStyle(color: Colors.black54, fontSize: 12, height: 1.5)),
           )),
         ],
