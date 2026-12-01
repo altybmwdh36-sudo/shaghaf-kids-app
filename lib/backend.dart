@@ -3,8 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 // This project URL is fixed here so it cannot be confused with the API key.
-const _supabaseUrl = 'https://xdkrvwjkaazaybppxtzc.supabase.co';
-const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+const shaghafSupabaseUrl = 'https://xdkrvwjkaazaybppxtzc.supabase.co';
+const shaghafSupabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
 // Enabled only in the separately labeled diagnostic APK. Production defaults to false.
 const bool shaghafDiagnosticMode = bool.fromEnvironment(
@@ -12,7 +12,7 @@ const bool shaghafDiagnosticMode = bool.fromEnvironment(
   defaultValue: false,
 );
 
-bool get shaghafBackendConfigured => _supabaseAnonKey.isNotEmpty;
+bool get shaghafBackendConfigured => shaghafSupabaseAnonKey.isNotEmpty;
 
 bool shaghafBackendReady = false;
 Future<bool>? _initializationFuture;
@@ -29,8 +29,8 @@ Future<bool> initializeShaghafBackend() {
 Future<bool> _initializeBackend() async {
   try {
     await Supabase.initialize(
-      url: _supabaseUrl,
-      publishableKey: _supabaseAnonKey,
+      url: shaghafSupabaseUrl,
+      publishableKey: shaghafSupabaseAnonKey,
     );
     shaghafBackendReady = true;
     return true;
