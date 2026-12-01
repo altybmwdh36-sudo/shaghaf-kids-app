@@ -126,11 +126,10 @@ jobs:
             exit 1
           fi
           jq -e '.items | type == "array"' response.json >/dev/null
-          jq -e '.sourcesChecked | length == 8' response.json >/dev/null
-          jq -e '.sourceDiagnostics | length == 8' response.json >/dev/null
+          jq -e '.sourcesChecked | length == 7' response.json >/dev/null
+          jq -e '.sourceDiagnostics | length == 7' response.json >/dev/null
           jq -e '.diagnosticMode == true and .moderationApplied == false' response.json >/dev/null
           jq -e '.cache == "shared-30-minute-cache" and .usage.dailyLimit == 120' response.json >/dev/null
-          jq -e 'any(.sourceDiagnostics[]; .source == "You.com Search" and .status == "disabled")' response.json >/dev/null
           # Every returned URL must match a playback format accepted by the Flutter player.
           jq -e 'all(.items[]; (.videoUrl | test("^https://")) and
             ((.videoUrl | test("youtube\\.com/watch|youtu\\.be/")) or
