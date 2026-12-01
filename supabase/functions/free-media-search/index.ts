@@ -426,7 +426,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       request.headers.get("x-forwarded-for")?.split(",")[0] ??
       request.headers.get("x-real-ip") ?? "unknown").trim().slice(0, 100);
     const clientHash = await queryHash(clientIp + "|" + (serviceKey ?? "shaghaf-search"));
-    const hash = await queryHash("shaghaf-free-search-v2|" + normalize(q));
+    const hash = await queryHash("shaghaf-free-search-v3|" + normalize(q));
     const usage = await beginSearchUsage(clientHash, hash);
     if (!usage.allowed) {
       return json({
