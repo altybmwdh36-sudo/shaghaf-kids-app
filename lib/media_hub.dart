@@ -221,33 +221,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     }
   }
 
-  Future<void> _restoreSavedVideos() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('shaghaf_saved_videos') ?? '[]';
-    try {
-      final values = (jsonDecode(raw) as List).map((item) => Map<String, dynamic>.from(item as Map));
-      if (!mounted) return;
-      setState(() {
-        savedVideos
-          ..clear()
-          ..addAll(values.map((v) => ShaghafVideo(
-            title: (v['title'] ?? '').toString(),
-            description: (v['description'] ?? '').toString(),
-            category: (v['category'] ?? '').toString(),
-            thumbnail: (v['thumbnail'] ?? '').toString(),
-            videoUrl: (v['videoUrl'] ?? '').toString(),
-            sourceName: (v['sourceName'] ?? '').toString(),
-          )));
-        savedVideoUrls
-          ..clear()
-          ..addAll(savedVideos.map((v) => v.videoUrl));
-      });
-    } catch (_) {
-      final legacy = prefs.getStringList('shaghaf_saved_video_urls') ?? <String>[];
-      if (mounted) setState(() => savedVideoUrls.addAll(legacy));
-    }
-  }
-
   Future<void> _toggleSavedVideo(ShaghafVideo video) async {
     final url = video.videoUrl.trim();
     if (url.isEmpty) return;
