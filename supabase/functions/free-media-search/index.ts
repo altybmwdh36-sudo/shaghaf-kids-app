@@ -1,5 +1,6 @@
 // Live free-source video discovery for Shaghaf.
-// Results are returned directly to the app; no review queue, hold, database inventory, or search cache is used.
+// Results are returned directly to the app; no manager approval, review queue, hold, database inventory, or search cache is used.
+// Mandatory metadata safety and HTTPS/playable-media validation remain enabled.
 // Basic child-safety and URL validation remains mandatory.
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
