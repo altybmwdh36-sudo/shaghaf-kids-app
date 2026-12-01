@@ -178,8 +178,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           videoUrl: (v['videoUrl'] ?? '').toString(),
           sourceName: (v['sourceName'] ?? 'نسخة محفوظة على الجهاز').toString(),
         );
-      }).where((v) => v.title.isNotEmpty && _isSupportedPlaybackUrl(v.videoUrl) &&
-          !isShaghafBlockedSearch('${v.title} ${v.description} ${v.category}')).toList();
+      }).where((v) => v.title.isNotEmpty && _isSupportedPlaybackUrl(v.videoUrl)).toList();
     } catch (_) {
       return <ShaghafVideo>[];
     }
@@ -261,7 +260,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     await Share.share(message, subject: video.title);
   }
 
-  bool _blockedWarningShown = false;
   int _categoryPriority(String category) {
     if (const {'القرآن الكريم','تحفيظ القرآن والتجويد','الدين والأخلاق',
       'قصص الأنبياء والصالحين','قصص النساء والصالحات'}.contains(category)) return 0;
@@ -275,29 +273,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
 
 
-  Future<void> _showBlockedSearchWarning() async {
-    if (!mounted || _blockedWarningShown) return;
-    _blockedWarningShown = true;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.shield_outlined, color: Colors.red, size: 34),
-        title: const Text('تنبيه من منصة شغف'),
-        content: const Text(
-          'تعذر تنفيذ هذا البحث لأنه يتضمن كلمات أو عبارات تقود إلى محتوى مخالف أو غير مناسب. '
-          'تحافظ منصة شغف على بيئة آمنة ومحترمة للأطفال والعائلات، وتحظر البحث عن العري والمحتوى الجنسي والإيحائي والاحتيال والعنف الصادم. '
-          'يرجى اختيار موضوع تعليمي أو ديني أو أخلاقي أو إبداعي.',
-          textAlign: TextAlign.right,
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('فهمت'),
-          ),
-        ],
-      ),
-    );
-  }
 
   // Fetch external YouTube suggestions through the Shaghaf Edge Function.
   // The API key stays on the server; these items are never labeled as reviewed.
@@ -305,7 +280,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final term = searchTerm.trim().isEmpty
         ? 'تعليم العلوم والفضاء والاختراعات للأطفال والطلاب'
         : searchTerm.trim();
-    if (term.isEmpty || isShaghafBlockedSearch(term)) {
+    if (term.isEmpty) {
       return <ShaghafVideo>[];
     }
     bool backendReady;
@@ -349,8 +324,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           sourceName: 'YouTube • مقترح خارجي غير معتمد من شغف',
         );
       }).where((video) => video.title.isNotEmpty &&
-          YoutubePlayer.convertUrlToId(video.videoUrl) != null &&
-          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
+          YoutubePlayer.convertUrlToId(video.videoUrl) != null).toList();
     } catch (_) {
       // YouTube is optional: a failed external source must not break the app.
       return <ShaghafVideo>[];
@@ -363,7 +337,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final term = searchTerm.trim().isEmpty
         ? 'علوم وفضاء وتعليم للأطفال'
         : searchTerm.trim();
-    if (term.length < 2 || isShaghafBlockedSearch(term)) {
+    if (term.length < 2) {
       return <ShaghafVideo>[];
     }
     bool backendReady;
@@ -407,7 +381,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           );
         }).where((video) => video.title.isNotEmpty &&
             video.videoUrl.startsWith('https://') &&
-            !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
             (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
                 _isSupportedPlaybackUrl(video.videoUrl))).toList();
       }
@@ -449,8 +422,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               videoUrl: (data['videoUrl'] ?? '').toString(),
               sourceName: (data['sourceName'] ?? '').toString(),
             );
-          }).where((v) => v.title.isNotEmpty && _isSupportedPlaybackUrl(v.videoUrl) &&
-              !isShaghafBlockedSearch('${v.title} ${v.description} ${v.category}')).toList();
+          }).where((v) => v.title.isNotEmpty && _isSupportedPlaybackUrl(v.videoUrl)).toList();
           if (restored.isNotEmpty) return restored;
         }
       }
@@ -472,11 +444,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final term = searchTerm.trim();
     if (term.isEmpty) return;
     final requestId = ++_requestSequence;
-    if (isShaghafBlockedSearch(term)) {
-      await _showBlockedSearchWarning();
-      return;
-    }
-    _blockedWarningShown = false;
     unawaited(recordShaghafBrowseEvent('search', category: 'بحث الفيديوهات'));
     setState(() {
       query = term;
@@ -518,8 +485,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           videoUrl: url,
           sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString(),
         );
-      }).where((video) => video.title.isNotEmpty && _isSupportedPlaybackUrl(video.videoUrl) &&
-          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
+      }).where((video) => video.title.isNotEmpty && _isSupportedPlaybackUrl(video.videoUrl)).toList();
       found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
       _publishedOffset = rows.length;
       // Always ask the free external providers too; published Shaghaf
@@ -562,18 +528,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     if (loadingRemote) return;
     final requestId = ++_requestSequence;
     if (!loadMore) _publishedOffset = 0;
-    if (query.trim().isNotEmpty && isShaghafBlockedSearch(query)) {
-      if (mounted) setState(() {
-        remoteVideos = [];
-        hasMoreRemote = false;
-        connected = true;
-        connectionMessage = 'تم إيقاف البحث لحماية مستخدمي منصة شغف.';
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_showBlockedSearchWarning());
-      });
-      return;
-    }
     if (mounted) {
       setState(() {
         loadingRemote = true;
@@ -640,8 +594,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         );
       }).where((video) =>
           video.title.isNotEmpty &&
-          _isSupportedPlaybackUrl(video.videoUrl) &&
-          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
+          _isSupportedPlaybackUrl(video.videoUrl)).toList();
       libraryItems.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
       _publishedOffset = offset + rows.length;
 
@@ -779,7 +732,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                 const SizedBox(height: 14),
                 TextField(
                   controller: searchController,
-                  onChanged: (value) => setState(() { query = value; _blockedWarningShown = false; }),
+                  onChanged: (value) => setState(() { query = value; }),
                   onSubmitted: (value) => searchVideos(value),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
