@@ -1,0 +1,58 @@
+name: Daily Shaghaf free video discovery
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Require Supabase public key
+        env:
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::SUPABASE_ANON_KEY is missing from GitHub Actions secrets."
+            exit 1
+          fi
+
+      - name: Refresh daily topic searches and cache results
+        env:
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          endpoint="https://xdkrvwjkaazaybppxtzc.supabase.co/functions/v1/free-media-search"
+          topics=(
+            "تعليم العلوم والفضاء للأطفال"
+            "قصص إسلامية هادفة للأطفال والناشئة"
+            "القرآن الكريم والتلاوات والدروس"
+            "الاختراعات والهندسة والابتكار"
+            "الطبيعة والحيوانات والبيئة"
+          )
+
+          for topic in "${topics[@]}"; do
+            echo "Refreshing: $topic"
+            payload="$(jq -cn --arg q "$topic" '{q: $q}')"
+            status="$(curl --silent --show-error --output response.json --write-out "%{http_code}" \
+              --max-time 75 \
+              --request POST "$endpoint" \
+              --header "Content-Type: application/json" \
+              --header "apikey: $SUPABASE_ANON_KEY" \
+              --header "Authorization: Bearer $SUPABASE_ANON_KEY" \
+              --data "$payload")"
+            if [ "$status" != "200" ]; then
+              echo "::warning::Search returned HTTP $status for: $topic"
+              cat response.json || true
+              continue
+            fi
+            count="$(jq '.items | length' response.json)"
+            you_status="$(jq -r '.sourceDiagnostics[]? | select(.source == "You.com Search") | .status' response.json | head -n 1)"
+            you_count="$(jq -r '.sourceDiagnostics[]? | select(.source == "You.com Search") | .results' response.json | head -n 1)"
+            echo "Playable suggestions: $count | You.com status: ${you_status:-not reported} | You.com videos: ${you_count:-0}"
+          done
