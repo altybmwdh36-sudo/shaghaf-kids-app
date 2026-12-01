@@ -297,6 +297,32 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     );
   }
 
+  // Read the shared database feed populated automatically by daily discovery.
+  Future<List<ShaghafVideo>> _fetchPersistedDiscoveredVideos() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('shaghaf_discovered_videos')
+          .select('title,description,category,thumbnail_url,video_url,source_name')
+          .eq('is_active', true)
+          .order('last_seen_at', ascending: false)
+          .limit(60);
+      return (rows as List).map<ShaghafVideo>((row) {
+        final data = Map<String, dynamic>.from(row as Map);
+        return ShaghafVideo(
+          title: (data['title'] ?? '').toString(),
+          description: (data['description'] ?? '').toString(),
+          category: (data['category'] ?? 'محتوى مفتوح').toString(),
+          thumbnail: (data['thumbnail_url'] ?? '').toString(),
+          videoUrl: (data['video_url'] ?? '').toString(),
+          sourceName: (data['source_name'] ?? 'مصدر مجاني').toString() + ' • محفوظ تلقائياً في شغف',
+        );
+      }).where((video) => video.title.isNotEmpty &&
+          _isSupportedPlaybackUrl(video.videoUrl) &&
+          !isShaghafBlockedSearch(video.title + ' ' + video.description + ' ' + video.category)).toList();
+    } catch (_) {
+      return <ShaghafVideo>[];
+    }
+  }
   // Fetch external YouTube suggestions through the Shaghaf Edge Function.
   // The API key stays on the server; these items are never labeled as reviewed.
   Future<List<ShaghafVideo>> _fetchYouTubeFallback(String searchTerm) async {
@@ -398,11 +424,19 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       // Free providers can fail independently; continue to cache/optional fallback.
     }
 
-    if (results.isNotEmpty) {
+    // Combine live discoveries with the shared videos saved by the daily job.
+    final persisted = await _fetchPersistedDiscoveredVideos();
+    final seen = <String>{};
+    final combined = <ShaghafVideo>[
+      ...results.where((video) => seen.add(video.videoUrl)),
+      ...persisted.where((video) => seen.add(video.videoUrl)),
+    ];
+
+    if (combined.isNotEmpty) {
       try {
         await prefs.setString(cacheKey, jsonEncode({
           'savedAt': DateTime.now().millisecondsSinceEpoch,
-          'items': results.map((v) => {
+          'items': combined.map((v) => {
             'title': v.title, 'description': v.description, 'category': v.category,
             'thumbnail': v.thumbnail, 'videoUrl': v.videoUrl, 'sourceName': v.sourceName,
           }).toList(),
@@ -410,7 +444,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       } catch (_) {
         // Cache storage is optional.
       }
-      return results;
+      return combined;
     }
 
     // 2) Reuse recent external-source results if the providers are temporarily down.
@@ -434,7 +468,14 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             );
           }).where((v) => v.title.isNotEmpty && v.videoUrl.startsWith('https://') &&
               !isShaghafBlockedSearch('${v.title} ${v.description} ${v.category}')).toList();
-          if (restored.isNotEmpty) return restored;
+          if (restored.isNotEmpty) {
+            final seenCached = <String>{};
+            final savedNow = await _fetchPersistedDiscoveredVideos();
+            return <ShaghafVideo>[
+              ...restored.where((video) => seenCached.add(video.videoUrl)),
+              ...savedNow.where((video) => seenCached.add(video.videoUrl)),
+            ];
+          }
         }
       }
     } catch (_) {
