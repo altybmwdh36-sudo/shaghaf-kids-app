@@ -7,6 +7,7 @@ on:
       - "supabase/functions/free-media-search/**"
       - "supabase/migrations/202611300006_free_media_search_cache.sql"
       - "supabase/migrations/202612010007_shaghaf_discovered_videos.sql"
+      - "supabase/migrations/202612020003_search_usage_quota_and_cleanup.sql"
       - ".github/workflows/deploy-free-media-search.yml"
   workflow_dispatch:
 
@@ -66,6 +67,24 @@ jobs:
             exit 1
           fi
           echo "Persistent discovered videos table is ready."
+      - name: Apply search quota, usage metrics and cleanup grants migration
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload="$(jq -n --arg query "$(cat supabase/migrations/202612020003_search_usage_quota_and_cleanup.sql)" '{query: $query}')"
+          response_file="$(mktemp)"
+          status="$(curl -sS -o "$response_file" -w "%{http_code}" \
+            -X POST "https://api.supabase.com/v1/projects/xdkrvwjkaazaybppxtzc/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary "$payload")"
+          if [ "$status" != "201" ]; then
+            cat "$response_file"
+            echo "::error::Could not apply search usage migration (HTTP $status)."
+            exit 1
+          fi
+          echo "Search quota, metrics and cleanup permissions are ready."
       - name: Sync optional media provider keys
         env:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
@@ -110,6 +129,8 @@ jobs:
           jq -e '.sourcesChecked | length == 8' response.json >/dev/null
           jq -e '.sourceDiagnostics | length == 8' response.json >/dev/null
           jq -e '.diagnosticMode == true and .moderationApplied == false' response.json >/dev/null
+          jq -e '.cache == "shared-30-minute-cache" and .usage.dailyLimit == 120' response.json >/dev/null
+          jq -e 'any(.sourceDiagnostics[]; .source == "You.com Search" and .status == "disabled")' response.json >/dev/null
           # Every returned URL must match a playback format accepted by the Flutter player.
           jq -e 'all(.items[]; (.videoUrl | test("^https://")) and
             ((.videoUrl | test("youtube\\.com/watch|youtu\\.be/")) or

@@ -83,7 +83,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     }));
     // Retry the online library periodically so a connection restored after
     // opening the screen is picked up without requiring an app restart.
-    _connectionRetryTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+    _connectionRetryTimer = Timer.periodic(const Duration(minutes: 5), (_) {
       if (mounted && !connected && !loadingRemote) refreshOnlineVideos();
     });
   }
@@ -355,59 +355,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final seen = <String>{};
     return discovered.where((video) => seen.add(video.videoUrl)).toList();
   }
-  // Fetch external YouTube suggestions through the Shaghaf Edge Function.
-  // The API key stays on the server; these items are never labeled as reviewed.
-  Future<List<ShaghafVideo>> _fetchYouTubeFallback(String searchTerm) async {
-    final term = searchTerm.trim().isEmpty
-        ? 'تعليم العلوم والفضاء والاختراعات للأطفال والطلاب'
-        : searchTerm.trim();
-    if (term.isEmpty || isShaghafBlockedSearch(term)) {
-      return <ShaghafVideo>[];
-    }
-    final backendReady = await initializeShaghafBackend()
-        .timeout(const Duration(seconds: 10), onTimeout: () => false);
-    if (!backendReady) return <ShaghafVideo>[];
-    try {
-      final response = await Supabase.instance.client.functions.invoke(
-        'youtube-search',
-        body: <String, dynamic>{'q': term, 'maxResults': 20},
-      );
-      final payload = response.data;
-      if (payload is! Map) return <ShaghafVideo>[];
-      final prefs = await SharedPreferences.getInstance();
-      if (payload['quotaExceeded'] == true) {
-        final retryAt = (payload['retryAt'] as num?)?.toInt();
-        if (retryAt != null) {
-          await prefs.setInt('shaghaf_youtube_quota_retry_at', retryAt);
-        }
-        return <ShaghafVideo>[];
-      }
-      await prefs.remove('shaghaf_youtube_quota_retry_at');
-      final rawItems = payload['items'];
-      if (rawItems is! List) return <ShaghafVideo>[];
-      return rawItems.map<ShaghafVideo>((item) {
-        final data = Map<String, dynamic>.from(item as Map);
-        final url = (data['videoUrl'] ?? '').toString().trim();
-        final title = (data['title'] ?? '').toString().trim();
-        final description = (data['description'] ?? '').toString().trim();
-        final category = (data['category'] ?? 'مقترحات YouTube').toString();
-        return ShaghafVideo(
-          title: title,
-          description: description,
-          category: category,
-          thumbnail: (data['thumbnail'] ?? '').toString(),
-          videoUrl: url,
-          sourceName: 'YouTube • مصدر خارجي مباشر',
-        );
-      }).where((video) => video.title.isNotEmpty &&
-          YoutubePlayer.convertUrlToId(video.videoUrl) != null &&
-          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
-    } catch (_) {
-      // YouTube is optional: a failed external source must not break the app.
-      return <ShaghafVideo>[];
-    }
-  }
-
   // Public video providers are the primary discovery path; YouTube is optional fallback only.
   // External results remain clearly labeled as unreviewed suggestions.
   Future<List<ShaghafVideo>> _fetchExternalSuggestions(String searchTerm) async {
@@ -422,7 +369,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       _externalDiscoveryDiagnostic = 'مفتاح اتصال خدمة البحث غير موجود داخل النسخة.';
       return <ShaghafVideo>[];
     }
-    final prefs = await SharedPreferences.getInstance();
     var results = <ShaghafVideo>[];
 
     // 1) Use the external media-search engine first. This avoids
@@ -477,16 +423,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           'تعذر استدعاء free-media-search: ${error.runtimeType}: $error';
     }
 
-    // Diagnostic mode must show only live results from this request.
-    // Never mix old persisted discoveries or stale device cache into the test feed.
-    if (shaghafDiagnosticMode) {
-      if (results.isNotEmpty) return results;
-      final youtubeRetryAt = prefs.getInt('shaghaf_youtube_quota_retry_at') ?? 0;
-      if (DateTime.now().millisecondsSinceEpoch >= youtubeRetryAt) {
-        return await _fetchYouTubeFallback(term);
-      }
-      return <ShaghafVideo>[];
-    }
+    // The active Shaghaf feed is direct and independent of legacy DB/admin queues.
+    // Do not call the quota-limited YouTube Data API as an automatic fallback.
+    if (shaghafDiagnosticMode) return results;
 
     // Production mode combines live discoveries with the shared videos saved by the daily job.
     final persisted = await _fetchPersistedDiscoveredVideos();
@@ -500,12 +439,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       return combined;
     }
 
-    // 3) YouTube is a last-resort optional source, never a dependency.
-    final youtubeRetryAt = prefs.getInt('shaghaf_youtube_quota_retry_at') ?? 0;
-    if (DateTime.now().millisecondsSinceEpoch >= youtubeRetryAt) {
-      final youtubeResults = await _fetchYouTubeFallback(term);
-      if (youtubeResults.isNotEmpty) return youtubeResults;
-    }
+    // Free public providers are the only automatic fallback; no YouTube API quota is consumed.
     return <ShaghafVideo>[];
   }
 
@@ -528,7 +462,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       remoteVideos = [];
     });
     try {
-      // Diagnostic builds bypass database publication, admin review, and hold state.
+      // Direct-feed builds bypass database publication, admin review, and hold state.
       // Fetch live provider results first instead of waiting for Supabase.
       if (shaghafDiagnosticMode) {
         final suggestions = await _fetchExternalSuggestions(term);
@@ -536,7 +470,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           remoteVideos = suggestions;
           isExternalSuggestions = suggestions.isNotEmpty;
           hasMoreRemote = false;
-          connected = true;
+          connected = suggestions.isNotEmpty;
           connectionMessage = suggestions.isEmpty
               ? 'لم تصل نتائج مباشرة الآن. ${_externalDiscoveryDiagnostic ?? 'لم يُرجع الخادم تفاصيل إضافية.'}'
               : 'فيديوهات مباشرة من مصادر خارجية؛ ليست منشورات تحريرية من شغف.';
@@ -634,7 +568,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       });
     }
     try {
-      // Diagnostic mode: the discovery feed must not depend on Supabase,
+      // Direct-feed mode: discovery must not depend on Supabase,
       // published rows, admin review, or the saved-video tables.
       // Fetch live external results immediately and keep the basic safety
       // and supported-playback URL filters inside the provider pipeline.
@@ -646,7 +580,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             remoteVideos = suggestions;
             isExternalSuggestions = suggestions.isNotEmpty;
             hasMoreRemote = false;
-            connected = true;
+            connected = suggestions.isNotEmpty;
             connectionMessage = suggestions.isEmpty
                 ? 'لم تصل نتائج مباشرة الآن. ${_externalDiscoveryDiagnostic ?? 'لم يُرجع الخادم تفاصيل إضافية.'}'
                 : 'فيديوهات مباشرة من مصادر خارجية؛ ليست منشورات تحريرية من شغف.';
@@ -827,7 +761,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Text(
-                      'نسخة تشخيصية مؤقتة: تم تجاوز مراجعة المدير ومسار الفيديوهات المنشورة. فلاتر البحث الأساسية ما زالت مفعّلة.',
+                      'عرض مباشر من مصادر مجانية دون انتظار موافقة المدير. تبقى فلاتر الكلمات وروابط التشغيل مفعّلة، والنتائج غير مراجعة يدوياً.',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
