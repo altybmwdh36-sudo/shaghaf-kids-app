@@ -88,8 +88,8 @@ jobs:
             exit 1
           fi
           jq -e '.items | type == "array"' response.json >/dev/null
-          jq -e '.sourcesChecked | length == 7' response.json >/dev/null
-          jq -e '.sourceDiagnostics | length == 7' response.json >/dev/null
+          jq -e '.sourcesChecked | length == 8' response.json >/dev/null
+          jq -e '.sourceDiagnostics | length == 8' response.json >/dev/null
           jq -e '.diagnosticMode == true and .moderationApplied == false' response.json >/dev/null
           item_count=$(jq '.items | length' response.json)
           successful_sources=$(jq '[.sourceDiagnostics[] | select(.status == "ok" and .results > 0)] | length' response.json)
