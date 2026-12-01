@@ -6,8 +6,6 @@ concurrency:
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 5 * * *" # Daily at 08:00 Yemen time
   push:
     branches: [main]
     paths:
@@ -103,8 +101,8 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy discover-videos --project-ref xdkrvwjkaazaybppxtzc --no-verify-jwt --yes
 
-      - name: Run automatic discovery across every built-in category
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+      - name: Run automatic discovery across every built-in category (temporarily paused for app diagnostics)
+        if: false
         env:
           SUPABASE_URL: https://xdkrvwjkaazaybppxtzc.supabase.co
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
