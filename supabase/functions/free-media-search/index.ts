@@ -327,6 +327,40 @@ async function writeSearchCache(hash: string, query: string, payload: unknown): 
     });
   } catch { /* cache failure must never block discovery */ }
 }
+async function saveDiscoveredVideos(items: Video[]): Promise<number> {
+  const base = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!base || !key || !items.length) return 0;
+  const rows = items.map((item) => ({
+    title: clean(item.title, 180),
+    description: clean(item.description, 700),
+    category: clean(item.category, 120) || "محتوى مفتوح",
+    thumbnail_url: asVideo(item.thumbnail) ? item.thumbnail : "",
+    video_url: item.videoUrl.trim(),
+    source_name: clean(item.source, 100) || "مصدر مجاني",
+    is_active: true,
+    last_seen_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  })).filter((row) => row.title && asVideo(row.video_url));
+  if (!rows.length) return 0;
+  try {
+    const response = await fetch(base + "/rest/v1/shaghaf_discovered_videos?on_conflict=video_url", {
+      method: "POST",
+      headers: { ...cacheHeaders(key), Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(rows),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) {
+      console.error("Could not persist discovered videos:", response.status, (await response.text()).slice(0, 300));
+      return 0;
+    }
+    return rows.length;
+  } catch (error) {
+    console.error("Discovered video persistence failed:", String(error));
+    return 0;
+  }
+}
+
 async function queryHash(value: string): Promise<string> {
   const bytes = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -504,7 +538,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (!diagnosticMode) {
       const cached = await readSearchCache(cacheKey);
       if (cached && Array.isArray(cached.items)) {
-        return json({ ...cached, cache: "hit" });
+        const savedCount = await saveDiscoveredVideos(cached.items as Video[]);
+        return json({ ...cached, cache: "hit", savedCount });
       }
     }
     const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress", "PeerTube", "Pexels", "Pixabay", "You.com Search"];
@@ -551,6 +586,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
     };
     if (!diagnosticMode) {
       await writeSearchCache(cacheKey, normalize(searchQuery), payload);
+      const savedCount = await saveDiscoveredVideos(payload.items);
+      return json({ ...payload, savedCount });
     }
     return json(payload);
   } catch {
