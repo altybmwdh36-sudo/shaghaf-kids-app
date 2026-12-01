@@ -696,7 +696,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
 
   Future<void> openVideo(int index, List<ShaghafVideo> videos) async {
     if (index < 0 || index >= videos.length) return;
-    final selected = videos[index];
     // Diagnostic mode: external provider results can be opened directly.
     // Basic blocked-search and supported-URL checks remain active.
     // Opening a video must not remove it from the feed or change pagination.
