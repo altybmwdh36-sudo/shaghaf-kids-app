@@ -9,6 +9,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:video_player/video_player.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:http/http.dart' as http;
 import 'backend.dart';
 
 const _green = Color(0xFF1746B5);
@@ -416,22 +417,32 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     if (term.length < 2 || isShaghafBlockedSearch(term)) {
       return <ShaghafVideo>[];
     }
-    final backendReady = await initializeShaghafBackend()
-        .timeout(const Duration(seconds: 10), onTimeout: () => false);
-    if (!backendReady) return <ShaghafVideo>[];
-
     _externalDiscoveryDiagnostic = null;
+    if (shaghafSupabaseAnonKey.isEmpty) {
+      _externalDiscoveryDiagnostic = 'مفتاح اتصال خدمة البحث غير موجود داخل النسخة.';
+      return <ShaghafVideo>[];
+    }
     final prefs = await SharedPreferences.getInstance();
     var results = <ShaghafVideo>[];
 
     // 1) Use the external media-search engine first. This avoids
     // spending YouTube quota or waiting for a quota-limited provider.
     try {
-      final response = await Supabase.instance.client.functions.invoke(
-        'free-media-search',
-        body: <String, dynamic>{'q': term, 'diagnostic': true},
-      );
-      final payload = response.data;
+      // Call the Edge Function directly: discovery must not be blocked by
+      // Supabase client/session initialization or the published-video database.
+      final response = await http.post(
+        Uri.parse('$shaghafSupabaseUrl/functions/v1/free-media-search'),
+        headers: <String, String>{
+          'Content-Type': 'application/json',
+          'apikey': shaghafSupabaseAnonKey,
+          'Authorization': 'Bearer $shaghafSupabaseAnonKey',
+        },
+        body: jsonEncode(<String, dynamic>{'q': term, 'diagnostic': true}),
+      ).timeout(const Duration(seconds: 35));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('HTTP ${response.statusCode}: ${response.body}');
+      }
+      final payload = jsonDecode(response.body);
       if (payload is Map && payload['items'] is List) {
         final diagnostics = payload['sourceDiagnostics'];
         if (diagnostics is List) {
