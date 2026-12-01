@@ -395,7 +395,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           category: category,
           thumbnail: (data['thumbnail'] ?? '').toString(),
           videoUrl: url,
-          sourceName: 'YouTube • مصدر مباشر للاختبار التشخيصي',
+          sourceName: 'YouTube • مصدر خارجي مباشر',
         );
       }).where((video) => video.title.isNotEmpty &&
           YoutubePlayer.convertUrlToId(video.videoUrl) != null &&
@@ -427,7 +427,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     try {
       final response = await Supabase.instance.client.functions.invoke(
         'free-media-search',
-        body: <String, dynamic>{'q': term},
+        body: <String, dynamic>{'q': term, 'diagnostic': true},
       );
       final payload = response.data;
       if (payload is Map && payload['items'] is List) {
@@ -440,7 +440,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             category: (data['category'] ?? 'محتوى مفتوح').toString(),
             thumbnail: (data['thumbnail'] ?? '').toString(),
             videoUrl: (data['videoUrl'] ?? '').toString().trim(),
-            sourceName: '$source • مصدر مباشر للاختبار التشخيصي',
+            sourceName: '$source • مصدر خارجي مباشر',
           );
         }).where((video) => video.title.isNotEmpty &&
             video.videoUrl.startsWith('https://') &&
@@ -554,7 +554,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         connectionMessage = combined.isEmpty
           ? 'لا توجد نتائج من شغف أو مصادر الفيديو المتنوعة لهذا البحث حالياً.'
           : suggestions.isNotEmpty
-              ? 'نعرض فيديوهات شغف المنشورة أولاً، ثم مقترحات خارجية غير مراجعة.'
+              ? 'نعرض فيديوهات شغف المنشورة أولاً، ثم فيديوهات مباشرة من مصادر خارجية.'
               : 'هذه نتائج منشورة بعد مراجعة شغف.';
       });
     } catch (e) {
@@ -565,7 +565,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         hasMoreRemote = false;
         connected = false;
         connectionMessage = suggestions.isNotEmpty
-            ? 'هذه مقترحات من مصادر خارجية وليست فيديوهات منشورة أو مراجعة من شغف.'
+            ? 'هذه فيديوهات مباشرة من مصادر خارجية.'
             : 'تعذّر البحث حالياً. تحقق من اتصال الإنترنت وإعداد خدمة البحث.';
       });
     } finally {
@@ -672,13 +672,13 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       if (mounted) {
         setState(() {
           remoteVideos = combined;
-          isExternalSuggestions = combined.any((v) => v.sourceName.contains('اختبار التشخيصي'));
+          isExternalSuggestions = combined.any((v) => v.sourceName.contains('مصدر خارجي مباشر'));
           hasMoreRemote = items.isNotEmpty && rows.length == _pageSize;
           connected = true;
           if (remoteVideos.isEmpty) {
             connectionMessage = 'لا توجد فيديوهات متاحة حالياً من شغف أو مصادر الفيديو المتنوعة.';
           } else if (isExternalSuggestions) {
-            connectionMessage = 'فيديوهات شغف المنشورة أولاً، تليها مقترحات خارجية لم تُراجع أو تُنشر من شغف.';
+            connectionMessage = 'فيديوهات شغف المنشورة أولاً، تليها فيديوهات مباشرة من مصادر خارجية؛ ليست منشورات تحريرية من شغف.';
           } else {
             connectionMessage = 'هذه فيديوهات شغف المنشورة.';
           }
