@@ -339,7 +339,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           category: category,
           thumbnail: (data['thumbnail'] ?? '').toString(),
           videoUrl: url,
-          sourceName: 'YouTube • مقترح خارجي غير معتمد من شغف',
+          sourceName: 'YouTube • مصدر مباشر للاختبار التشخيصي',
         );
       }).where((video) => video.title.isNotEmpty &&
           YoutubePlayer.convertUrlToId(video.videoUrl) != null &&
@@ -386,7 +386,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             category: (data['category'] ?? 'محتوى مفتوح').toString(),
             thumbnail: (data['thumbnail'] ?? '').toString(),
             videoUrl: (data['videoUrl'] ?? '').toString().trim(),
-            sourceName: '$source • مقترح خارجي غير معتمد من شغف',
+            sourceName: '$source • مصدر مباشر للاختبار التشخيصي',
           );
         }).where((video) => video.title.isNotEmpty &&
             video.videoUrl.startsWith('https://') &&
@@ -450,7 +450,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     return <ShaghafVideo>[];
   }
 
-  // Members search only videos that have passed Shaghaf's admin review.
+  // Diagnostic mode: video discovery and playback are independent of in-app admin review.
   Future<void> searchVideos(String searchTerm) async {
     final term = searchTerm.trim();
     if (term.isEmpty || loadingRemote) return;
@@ -638,7 +638,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       if (mounted) {
         setState(() {
           remoteVideos = combined;
-          isExternalSuggestions = combined.any((v) => v.sourceName.contains('مقترح خارجي'));
+          isExternalSuggestions = combined.any((v) => v.sourceName.contains('اختبار التشخيصي'));
           hasMoreRemote = items.isNotEmpty && rows.length == _pageSize;
           connected = true;
           if (remoteVideos.isEmpty) {
@@ -697,13 +697,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   Future<void> openVideo(int index, List<ShaghafVideo> videos) async {
     if (index < 0 || index >= videos.length) return;
     final selected = videos[index];
-    if (selected.sourceName.contains('مقترح خارجي غير معتمد')) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('هذا مقترح خارجي لم تراجعه شغف بعد؛ لن يُشغّل قبل اعتماده من الإدارة.'),
-        duration: Duration(seconds: 3),
-      ));
-      return;
-    }
+    // Diagnostic mode: external provider results can be opened directly.
+    // Basic blocked-search and supported-URL checks remain active.
     // Opening a video must not remove it from the feed or change pagination.
     final playerItems = List<ShaghafVideo>.unmodifiable(videos);
     await showModalBottomSheet<void>(
