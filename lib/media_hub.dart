@@ -66,6 +66,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   bool _listening = false;
   Timer? _connectionRetryTimer;
   int _publishedOffset = 0;
+  // A newer search/refresh supersedes any older in-flight request.
+  int _requestSequence = 0;
 
   @override
   void initState() {
@@ -306,8 +308,13 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     if (term.isEmpty || isShaghafBlockedSearch(term)) {
       return <ShaghafVideo>[];
     }
-    final backendReady = await initializeShaghafBackend()
-        .timeout(const Duration(seconds: 10), onTimeout: () => false);
+    bool backendReady;
+    try {
+      backendReady = await initializeShaghafBackend()
+          .timeout(const Duration(seconds: 10), onTimeout: () => false);
+    } catch (_) {
+      return <ShaghafVideo>[];
+    }
     if (!backendReady) return <ShaghafVideo>[];
     try {
       final response = await Supabase.instance.client.functions.invoke(
@@ -359,11 +366,21 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     if (term.length < 2 || isShaghafBlockedSearch(term)) {
       return <ShaghafVideo>[];
     }
-    final backendReady = await initializeShaghafBackend()
-        .timeout(const Duration(seconds: 10), onTimeout: () => false);
+    bool backendReady;
+    try {
+      backendReady = await initializeShaghafBackend()
+          .timeout(const Duration(seconds: 10), onTimeout: () => false);
+    } catch (_) {
+      return <ShaghafVideo>[];
+    }
     if (!backendReady) return <ShaghafVideo>[];
 
-    final prefs = await SharedPreferences.getInstance();
+    late final SharedPreferences prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      return <ShaghafVideo>[];
+    }
     final cacheId = base64Url.encode(utf8.encode(term.toLowerCase())).replaceAll('=', '');
     final cacheKey = 'shaghaf_external_suggestions_$cacheId';
     var results = <ShaghafVideo>[];
@@ -453,7 +470,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   // Members search only videos that have passed Shaghaf's admin review.
   Future<void> searchVideos(String searchTerm) async {
     final term = searchTerm.trim();
-    if (term.isEmpty || loadingRemote) return;
+    if (term.isEmpty) return;
+    final requestId = ++_requestSequence;
     if (isShaghafBlockedSearch(term)) {
       await _showBlockedSearchWarning();
       return;
@@ -512,7 +530,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         ...found.where((video) => seenUrls.add(video.videoUrl)),
         ...suggestions.where((video) => seenUrls.add(video.videoUrl)),
       ];
-      if (mounted) setState(() {
+      if (mounted && requestId == _requestSequence) setState(() {
         remoteVideos = combined;
         isExternalSuggestions = suggestions.isNotEmpty;
         hasMoreRemote = found.isNotEmpty && rows.length == _pageSize;
@@ -525,7 +543,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       });
     } catch (e) {
       final suggestions = await _fetchExternalSuggestions(term);
-      if (mounted) setState(() {
+      if (mounted && requestId == _requestSequence) setState(() {
         remoteVideos = suggestions;
         isExternalSuggestions = suggestions.isNotEmpty;
         hasMoreRemote = false;
@@ -535,11 +553,14 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             : 'تعذّر البحث حالياً. تحقق من اتصال الإنترنت وإعداد خدمة البحث.';
       });
     } finally {
-      if (mounted) setState(() => loadingRemote = false);
+      if (mounted && requestId == _requestSequence) {
+        setState(() => loadingRemote = false);
+      }
     }
   }
   Future<void> refreshOnlineVideos({bool loadMore = false}) async {
     if (loadingRemote) return;
+    final requestId = ++_requestSequence;
     if (!loadMore) _publishedOffset = 0;
     if (query.trim().isNotEmpty && isShaghafBlockedSearch(query)) {
       if (mounted) setState(() {
@@ -644,7 +665,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               ...suggestions.where((video) => seenUrls.add(video.videoUrl)),
             ];
 
-      if (mounted) {
+      if (mounted && requestId == _requestSequence) {
         setState(() {
           remoteVideos = combined;
           isExternalSuggestions = combined.any((v) => v.sourceName.contains('مقترح خارجي'));
@@ -661,7 +682,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       }
     } catch (e) {
       final suggestions = await _fetchExternalSuggestions(query);
-      if (suggestions.isNotEmpty && mounted) {
+      if (suggestions.isNotEmpty && mounted && requestId == _requestSequence) {
         setState(() {
           remoteVideos = suggestions;
           isExternalSuggestions = true;
@@ -671,7 +692,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         });
       } else {
         await _showCachedFeedIfAvailable();
-        if (mounted) {
+        if (mounted && requestId == _requestSequence) {
           final detail = e is PostgrestException
               ? 'قاعدة البيانات (' + (e.code ?? 'بدون رمز') + '): ' + e.message
               : 'نوع الخطأ: ' + e.runtimeType.toString();
@@ -684,7 +705,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         }
       }
     } finally {
-      if (mounted) setState(() => loadingRemote = false);
+      if (mounted && requestId == _requestSequence) {
+        setState(() => loadingRemote = false);
+      }
     }
   }
 
@@ -809,7 +832,12 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
                           Positioned(bottom: 10, right: 10, child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                             decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(6)),
-                            child: const Text('شاهد الآن', style: TextStyle(color: Colors.white, fontSize: 11)),
+                            child: Text(
+                              video.sourceName.contains('مقترح خارجي غير معتمد')
+                                  ? 'مقترح للمراجعة'
+                                  : 'شاهد الآن',
+                              style: const TextStyle(color: Colors.white, fontSize: 11),
+                            ),
                           )),
                         ]),
                       ),
