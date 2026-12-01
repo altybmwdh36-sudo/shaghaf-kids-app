@@ -76,7 +76,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     unawaited(_initializeVoiceSearch());
     unawaited(recordShaghafBrowseEvent('feed_open'));
     _restoreSavedVideos();
-    unawaited(_showCachedFeedIfAvailable());
+    if (!shaghafDiagnosticMode) unawaited(_showCachedFeedIfAvailable());
     refreshOnlineVideos();
     // Retry the online library periodically so a connection restored after
     // opening the screen is picked up without requiring an app restart.
@@ -184,6 +184,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
 
   Future<void> _showCachedFeedIfAvailable() async {
+    if (shaghafDiagnosticMode) return;
     final cached = await _readPublishedFeedCache();
     if (!mounted || cached.isEmpty || remoteVideos.isNotEmpty) return;
     // Cached feed items were already returned by a provider; do not apply a
@@ -429,7 +430,18 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       // Free providers can fail independently; continue to cache/optional fallback.
     }
 
-    // Combine live discoveries with the shared videos saved by the daily job.
+    // Diagnostic mode must show only live results from this request.
+    // Never mix old persisted discoveries or stale device cache into the test feed.
+    if (shaghafDiagnosticMode) {
+      if (results.isNotEmpty) return results;
+      final youtubeRetryAt = prefs.getInt('shaghaf_youtube_quota_retry_at') ?? 0;
+      if (DateTime.now().millisecondsSinceEpoch >= youtubeRetryAt) {
+        return await _fetchYouTubeFallback(term);
+      }
+      return <ShaghafVideo>[];
+    }
+
+    // Production mode combines live discoveries with the shared videos saved by the daily job.
     final persisted = await _fetchPersistedDiscoveredVideos();
     final seen = <String>{};
     final combined = <ShaghafVideo>[
