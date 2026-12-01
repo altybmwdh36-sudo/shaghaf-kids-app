@@ -298,19 +298,45 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     );
   }
 
-  // Read the shared database feed populated automatically by daily discovery.
+  // Read the persistent inventory written by the official/free-source
+  // discovery Edge Function. These are clearly labeled as external suggestions,
+  // not as content reviewed or endorsed by Shaghaf.
   Future<List<ShaghafVideo>> _fetchPersistedDiscoveredVideos() async {
+    final client = Supabase.instance.client;
+    final discovered = <ShaghafVideo>[];
     try {
-      // Restore only videos explicitly approved and published by Shaghaf.
-      // The discovery staging table may contain unreviewed provider results and
-      // must never be treated as a safe/offline playback feed.
-      final rows = await Supabase.instance.client
+      final rows = await client
+          .from('shaghaf_discovered_videos')
+          .select('title,description,category,thumbnail_url,video_url,source_name,last_seen_at')
+          .eq('is_active', true)
+          .order('last_seen_at', ascending: false)
+          .limit(60);
+      discovered.addAll((rows as List).map<ShaghafVideo>((row) {
+        final data = Map<String, dynamic>.from(row as Map);
+        return ShaghafVideo(
+          title: (data['title'] ?? '').toString(),
+          description: (data['description'] ?? '').toString(),
+          category: (data['category'] ?? 'محتوى مفتوح').toString(),
+          thumbnail: (data['thumbnail_url'] ?? '').toString(),
+          videoUrl: (data['video_url'] ?? '').toString(),
+          sourceName: 'اقتراح خارجي • ' + (data['source_name'] ?? 'مصدر مجاني').toString(),
+        );
+      }).where((video) => video.title.isNotEmpty &&
+          _isSupportedPlaybackUrl(video.videoUrl) &&
+          !isShaghafBlockedSearch(video.title + ' ' + video.description + ' ' + video.category)));
+    } catch (_) {
+      // Keep the published Shaghaf feed available if this optional inventory
+      // table has not been migrated yet or is temporarily unavailable.
+    }
+
+    try {
+      final rows = await client
           .from('videos')
           .select('title,description,category,language,video_url,created_at')
           .eq('status', 'published')
           .order('created_at', ascending: false)
           .limit(60);
-      return (rows as List).map<ShaghafVideo>((row) {
+      discovered.addAll((rows as List).map<ShaghafVideo>((row) {
         final data = Map<String, dynamic>.from(row as Map);
         final url = (data['video_url'] ?? '').toString();
         final youtubeId = YoutubePlayer.convertUrlToId(url);
@@ -320,14 +346,16 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           category: (data['category'] ?? 'محتوى مفتوح').toString(),
           thumbnail: youtubeId == null ? '' : 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg',
           videoUrl: url,
-          sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString() + ' • محفوظ تلقائياً',
+          sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString() + ' • منشور',
         );
       }).where((video) => video.title.isNotEmpty &&
           _isSupportedPlaybackUrl(video.videoUrl) &&
-          !isShaghafBlockedSearch(video.title + ' ' + video.description + ' ' + video.category)).toList();
+          !isShaghafBlockedSearch(video.title + ' ' + video.description + ' ' + video.category)));
     } catch (_) {
-      return <ShaghafVideo>[];
+      // Published-video feed is an optional second source.
     }
+    final seen = <String>{};
+    return discovered.where((video) => seen.add(video.videoUrl)).toList();
   }
   // Fetch external YouTube suggestions through the Shaghaf Edge Function.
   // The API key stays on the server; these items are never labeled as reviewed.
