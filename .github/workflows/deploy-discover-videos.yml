@@ -1,3 +1,4 @@
+# One-time cleanup commit marker: the guarded step below only runs for the exact commit message.
 name: Deploy Shaghaf automatic video discovery
 
 concurrency:
