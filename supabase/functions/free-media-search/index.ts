@@ -9,6 +9,12 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   status,
   headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
 });
+// Cache normalization only: this is not a content filter and never rejects a topic.
+const normalize = (value: string) => value.toLowerCase().normalize("NFKC")
+  .replace(/[\\u064B-\\u065F\\u0670]/g, "")
+  .replace(/[أإآ]/g, "ا").replace(/ة/g, "ه")
+  .replace(/\\s+/g, " ").trim();
+
 // Search terms and metadata keywords are not used as a blanket rejection rule.
 // These are unreviewed suggestions and are never promoted to Shaghaf-published
 // content by this endpoint.
@@ -27,7 +33,11 @@ const providerQuery = (query: string): string => {
     [/تاريخ|حضارة|ثقافة/i, "history culture"],
     [/طبيعة|حيوان|حيوانات|بيئة/i, "nature wildlife environment"],
     [/طب|صحة|جسم|طبي/i, "medicine health human body"],
-    [/قرآن|قران|اسلام|اسلامي|اخلاق|انبياء|قصص/i, "religion history educational documentary"],
+    [/قرآن|قران|تجويد|تلاوة/i, "Quran recitation tajweed Islamic education"],
+    [/حديث|سيرة|نبوية|انبياء|أنبياء/i, "Hadith Prophet biography prophets stories"],
+    [/نساء|مريم|آسية|اسيا/i, "women in Quran Maryam Asiya Quran stories"],
+    [/قصص|حكايات|اطفال|أطفال/i, "children stories Islamic stories moral stories"],
+    [/اسلام|اسلامي|اخلاق/i, "religion Islamic education morals"],
     [/رياضة|كرة|لاعبين/i, "sports"],
   ];
   const terms = mappings.filter(([pattern]) => pattern.test(query)).map(([, term]) => term);
