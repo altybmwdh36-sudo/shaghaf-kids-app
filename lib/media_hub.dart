@@ -423,27 +423,12 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           'تعذر استدعاء free-media-search: ${error.runtimeType}: $error';
     }
 
-    // The active Shaghaf feed is direct and independent of legacy DB/admin queues.
-    // Do not call the quota-limited YouTube Data API as an automatic fallback.
-    if (shaghafDiagnosticMode) return results;
-
-    // Production mode combines live discoveries with the shared videos saved by the daily job.
-    final persisted = await _fetchPersistedDiscoveredVideos();
-    final seen = <String>{};
-    final combined = <ShaghafVideo>[
-      ...results.where((video) => seen.add(video.videoUrl)),
-      ...persisted.where((video) => seen.add(video.videoUrl)),
-    ];
-
-    if (combined.isNotEmpty) {
-      return combined;
-    }
-
-    // Free public providers are the only automatic fallback; no YouTube API quota is consumed.
-    return <ShaghafVideo>[];
+    // Direct free-source suggestions are the only feed path. Do not invoke
+    // legacy publication/admin queues, persisted inventories, or YouTube API quota.
+    return results;
   }
 
-  // Diagnostic mode: video discovery and playback are independent of in-app admin review.
+  // Direct feed: video discovery and playback are independent of in-app admin review.
   Future<void> searchVideos(String searchTerm) async {
     final term = searchTerm.trim();
     if (term.isEmpty || loadingRemote) return;
@@ -462,100 +447,44 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       remoteVideos = [];
     });
     try {
-      // Direct-feed builds bypass database publication, admin review, and hold state.
-      // Fetch live provider results first instead of waiting for Supabase.
-      if (shaghafDiagnosticMode) {
-        final suggestions = await _fetchExternalSuggestions(term);
-        if (mounted) setState(() {
+      final suggestions = await _fetchExternalSuggestions(term);
+      if (mounted) {
+        setState(() {
           remoteVideos = suggestions;
           isExternalSuggestions = suggestions.isNotEmpty;
           hasMoreRemote = false;
           connected = suggestions.isNotEmpty;
           connectionMessage = suggestions.isEmpty
               ? 'لم تصل نتائج مباشرة الآن. ${_externalDiscoveryDiagnostic ?? 'لم يُرجع الخادم تفاصيل إضافية.'}'
-              : 'فيديوهات مباشرة من مصادر خارجية؛ ليست منشورات تحريرية من شغف.';
+              : 'فيديوهات مباشرة من مصادر مجانية؛ لا تنتظر موافقة المدير وليست مراجعة تحريرية من شغف.';
         });
-        return;
       }
-      if (!shaghafBackendReady && shaghafBackendConfigured) await initializeShaghafBackend();
-      if (!shaghafBackendReady) throw StateError('Shaghaf backend is not ready');
-      List<dynamic> rows;
-      try {
-        rows = await Supabase.instance.client.rpc('search_published_videos', params: {
-          'p_query': term, 'p_category': null, 'p_limit': _pageSize, 'p_offset': 0,
-        }) as List<dynamic>;
-      } catch (_) {
-        // Keep published-video search working if the optional RPC is not deployed.
-        // The fallback still reads only rows explicitly approved by Shaghaf.
-        rows = await Supabase.instance.client
-            .from('videos')
-            .select('title,description,category,language,video_url,created_at')
-            .eq('status', 'published')
-            .order('created_at', ascending: false)
-            .limit(_pageSize);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          remoteVideos = [];
+          isExternalSuggestions = false;
+          hasMoreRemote = false;
+          connected = false;
+          connectionMessage = 'تعذر البحث حالياً: ${error.runtimeType}';
+        });
       }
-      final found = rows.map<ShaghafVideo>((row) {
-        final data = Map<String, dynamic>.from(row as Map);
-        final url = (data['video_url'] ?? '').toString().trim();
-        final youtubeId = YoutubePlayer.convertUrlToId(url);
-        return ShaghafVideo(
-          title: (data['title'] ?? '').toString(),
-          description: (data['description'] ?? '').toString(),
-          category: (data['category'] ?? 'متنوع').toString(),
-          thumbnail: youtubeId == null ? '' : 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg',
-          videoUrl: url,
-          sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString(),
-        );
-      }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://') &&
-          (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
-              RegExp(r'\.(mp4|m4v|webm|m3u8)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl)) &&
-          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
-      found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
-      _publishedOffset = rows.length;
-      // Always ask the free external providers too; published Shaghaf
-      // results must never prevent the feed from being filled.
-      final suggestions = await _fetchExternalSuggestions(term);
-      final seenUrls = <String>{};
-      final combined = <ShaghafVideo>[
-        ...found.where((video) => seenUrls.add(video.videoUrl)),
-        ...suggestions.where((video) => seenUrls.add(video.videoUrl)),
-      ];
-      if (mounted) setState(() {
-        remoteVideos = combined;
-        isExternalSuggestions = suggestions.isNotEmpty;
-        hasMoreRemote = found.isNotEmpty && rows.length == _pageSize;
-        connected = true;
-        connectionMessage = combined.isEmpty
-          ? 'لا توجد نتائج من شغف أو مصادر الفيديو المتنوعة لهذا البحث حالياً.'
-          : suggestions.isNotEmpty
-              ? 'نعرض فيديوهات شغف المنشورة أولاً، ثم فيديوهات مباشرة من مصادر خارجية.'
-              : 'هذه نتائج منشورة بعد مراجعة شغف.';
-      });
-    } catch (e) {
-      final suggestions = await _fetchExternalSuggestions(term);
-      if (mounted) setState(() {
-        remoteVideos = suggestions;
-        isExternalSuggestions = suggestions.isNotEmpty;
-        hasMoreRemote = false;
-        connected = false;
-        connectionMessage = suggestions.isNotEmpty
-            ? 'هذه فيديوهات مباشرة من مصادر خارجية.'
-            : 'تعذّر البحث حالياً. تحقق من اتصال الإنترنت وإعداد خدمة البحث.';
-      });
     } finally {
       if (mounted) setState(() => loadingRemote = false);
     }
   }
+
   Future<void> refreshOnlineVideos({bool loadMore = false}) async {
     if (loadingRemote) return;
-    if (!loadMore) _publishedOffset = 0;
     if (query.trim().isNotEmpty && isShaghafBlockedSearch(query)) {
-      if (mounted) setState(() {
-        remoteVideos = [];
-        hasMoreRemote = false;
-        connected = true;
-        connectionMessage = 'تم إيقاف البحث لحماية مستخدمي منصة شغف.';
-      });
+      if (mounted) {
+        setState(() {
+          remoteVideos = [];
+          hasMoreRemote = false;
+          connected = false;
+          connectionMessage = 'تم إيقاف البحث لحماية مستخدمي منصة شغف.';
+        });
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_showBlockedSearchWarning());
       });
@@ -568,140 +497,28 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       });
     }
     try {
-      // Direct-feed mode: discovery must not depend on Supabase,
-      // published rows, admin review, or the saved-video tables.
-      // Fetch live external results immediately and keep the basic safety
-      // and supported-playback URL filters inside the provider pipeline.
-      if (shaghafDiagnosticMode) {
-        final term = query.trim().isEmpty ? 'تعليم وعلوم للأطفال' : query.trim();
-        final suggestions = await _fetchExternalSuggestions(term);
-        if (mounted) {
-          setState(() {
-            remoteVideos = suggestions;
-            isExternalSuggestions = suggestions.isNotEmpty;
-            hasMoreRemote = false;
-            connected = suggestions.isNotEmpty;
-            connectionMessage = suggestions.isEmpty
-                ? 'لم تصل نتائج مباشرة الآن. ${_externalDiscoveryDiagnostic ?? 'لم يُرجع الخادم تفاصيل إضافية.'}'
-                : 'فيديوهات مباشرة من مصادر خارجية؛ ليست منشورات تحريرية من شغف.';
-          });
-        }
-        return;
-      }
-
-      // Initialize the backend after the screen has already entered its loading
-      // state, so users never mistake a slow startup for an empty library.
-      if (!shaghafBackendReady && shaghafBackendConfigured) {
-        await initializeShaghafBackend();
-        for (var attempt = 0; attempt < 30 && !shaghafBackendReady; attempt++) {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-        }
-      }
-      if (!shaghafBackendReady) {
-        throw StateError('Shaghaf backend is not ready');
-      }
-
-      final client = Supabase.instance.client;
-      final offset = loadMore ? _publishedOffset : 0;
-      List<dynamic> rows;
-
-      // Prefer the paginated search RPC. If it has not been deployed in the
-      // connected Supabase project yet, fall back to the published table query.
-      try {
-        rows = await client.rpc('search_published_videos', params: {
-          'p_query': query.trim(),
-          'p_category': null,
-          'p_limit': _pageSize,
-          'p_offset': offset,
-        }) as List<dynamic>;
-      } catch (_) {
-        rows = await client
-            .from('videos')
-            .select('title,description,category,language,video_url,created_at')
-            .eq('status', 'published')
-            .order('created_at', ascending: false)
-            .range(offset, offset + _pageSize - 1);
-      }
-
-      final libraryItems = rows.map<ShaghafVideo>((row) {
-        final data = Map<String, dynamic>.from(row);
-        final videoUrl = (data['video_url'] ?? '').toString().trim();
-        final youtubeId = YoutubePlayer.convertUrlToId(videoUrl);
-        return ShaghafVideo(
-          title: (data['title'] ?? '').toString(),
-          description: (data['description'] ?? '').toString(),
-          category: (data['category'] ?? 'متنوع').toString(),
-          thumbnail: youtubeId == null
-              ? ''
-              : 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg',
-          videoUrl: videoUrl,
-          sourceName: 'مكتبة شغف • ${data['language'] ?? 'العربية'}',
-        );
-      }).where((video) =>
-          video.title.isNotEmpty &&
-          _isSupportedPlaybackUrl(video.videoUrl) &&
-          !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
-      libraryItems.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
-      _publishedOffset = offset + rows.length;
-
-      // Cache only rows returned by the published-only query/RPC.
-      if (libraryItems.isNotEmpty) await _savePublishedFeedCache(libraryItems);
-
-      // On the first page, always combine Shaghaf publications with the
-      // free external providers. Keep Shaghaf items first and deduplicate URLs.
-      final items = libraryItems;
-      final suggestions = loadMore ? <ShaghafVideo>[] : await _fetchExternalSuggestions(query);
-      final seenUrls = loadMore
-          ? <String>{...remoteVideos.map((v) => v.videoUrl)}
-          : <String>{};
-      final combined = loadMore
-          ? <ShaghafVideo>[
-              ...remoteVideos,
-              ...items.where((video) => seenUrls.add(video.videoUrl)),
-            ]
-          : <ShaghafVideo>[
-              ...items.where((video) => seenUrls.add(video.videoUrl)),
-              ...suggestions.where((video) => seenUrls.add(video.videoUrl)),
-            ];
-
+      final term = query.trim().isEmpty ? 'تعليم وعلوم للأطفال' : query.trim();
+      final suggestions = await _fetchExternalSuggestions(term);
       if (mounted) {
         setState(() {
-          remoteVideos = combined;
-          isExternalSuggestions = combined.any((v) => v.sourceName.contains('مصدر خارجي مباشر'));
-          hasMoreRemote = items.isNotEmpty && rows.length == _pageSize;
-          connected = true;
-          if (remoteVideos.isEmpty) {
-            connectionMessage = 'لا توجد فيديوهات متاحة حالياً من شغف أو مصادر الفيديو المتنوعة.';
-          } else if (isExternalSuggestions) {
-            connectionMessage = 'فيديوهات شغف المنشورة أولاً، تليها فيديوهات مباشرة من مصادر خارجية؛ ليست منشورات تحريرية من شغف.';
-          } else {
-            connectionMessage = 'هذه فيديوهات شغف المنشورة.';
-          }
+          remoteVideos = suggestions;
+          isExternalSuggestions = suggestions.isNotEmpty;
+          hasMoreRemote = false;
+          connected = suggestions.isNotEmpty;
+          connectionMessage = suggestions.isEmpty
+              ? 'لم تصل نتائج مباشرة الآن. ${_externalDiscoveryDiagnostic ?? 'لم يُرجع الخادم تفاصيل إضافية.'}'
+              : 'فيديوهات مباشرة من مصادر مجانية؛ غير مراجعة بشرياً.';
         });
       }
-    } catch (e) {
-      final suggestions = await _fetchExternalSuggestions(query);
-      if (suggestions.isNotEmpty && mounted) {
+    } catch (error) {
+      if (mounted) {
         setState(() {
-          remoteVideos = suggestions;
-          isExternalSuggestions = true;
+          remoteVideos = [];
+          isExternalSuggestions = false;
           hasMoreRemote = false;
           connected = false;
-          connectionMessage = 'تعذر خادم شغف؛ نعرض مقترحات خارجية، وهي غير مراجعة أو منشورة من شغف.';
+          connectionMessage = 'تعذر تحديث الفيديوهات: ${error.runtimeType}';
         });
-      } else {
-        await _showCachedFeedIfAvailable();
-        if (mounted) {
-          final detail = e is PostgrestException
-              ? 'قاعدة البيانات (' + (e.code ?? 'بدون رمز') + '): ' + e.message
-              : 'نوع الخطأ: ' + e.runtimeType.toString();
-          setState(() {
-            connected = false;
-            connectionMessage = remoteVideos.isNotEmpty
-                ? 'الاتصال بالخادم متوقف مؤقتاً؛ نعرض بيانات محفوظة من فيديوهات سبق نشرها. قد لا تعمل بعض الروابط حتى عودة المصدر.'
-                : 'تعذّر جلب الفيديوهات من خادم شغف. ' + detail;
-          });
-        }
       }
     } finally {
       if (mounted) setState(() => loadingRemote = false);
@@ -725,7 +542,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
 
   Future<void> openVideo(int index, List<ShaghafVideo> videos) async {
     if (index < 0 || index >= videos.length) return;
-    // Diagnostic mode: external provider results can be opened directly.
+    // External provider results can be opened directly.
     // Basic blocked-search and supported-URL checks remain active.
     // Opening a video must not remove it from the feed or change pagination.
     final playerItems = List<ShaghafVideo>.unmodifiable(videos);
@@ -751,7 +568,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
               padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('اكتشف وشاهد', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
-                if (shaghafDiagnosticMode) ...[
+                ...[
                   const SizedBox(height: 6),
                   Container(
                     width: double.infinity,
