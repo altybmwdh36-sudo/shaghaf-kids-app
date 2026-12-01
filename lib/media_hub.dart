@@ -528,6 +528,21 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       remoteVideos = [];
     });
     try {
+      // Diagnostic builds bypass database publication, admin review, and hold state.
+      // Fetch live provider results first instead of waiting for Supabase.
+      if (shaghafDiagnosticMode) {
+        final suggestions = await _fetchExternalSuggestions(term);
+        if (mounted) setState(() {
+          remoteVideos = suggestions;
+          isExternalSuggestions = suggestions.isNotEmpty;
+          hasMoreRemote = false;
+          connected = true;
+          connectionMessage = suggestions.isEmpty
+              ? 'لم تصل نتائج مباشرة الآن. ${_externalDiscoveryDiagnostic ?? 'لم يُرجع الخادم تفاصيل إضافية.'}'
+              : 'فيديوهات مباشرة من مصادر خارجية؛ ليست منشورات تحريرية من شغف.';
+        });
+        return;
+      }
       if (!shaghafBackendReady && shaghafBackendConfigured) await initializeShaghafBackend();
       if (!shaghafBackendReady) throw StateError('Shaghaf backend is not ready');
       List<dynamic> rows;
