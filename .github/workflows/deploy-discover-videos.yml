@@ -8,6 +8,12 @@ concurrency:
 
 on:
   workflow_dispatch:
+    inputs:
+      clear_inventory:
+        description: "Delete all old video records and held items once"
+        required: false
+        type: boolean
+        default: false
   schedule:
     - cron: "17 */6 * * *"
   push:
@@ -62,7 +68,7 @@ jobs:
         run: supabase functions deploy discover-videos --project-ref xdkrvwjkaazaybppxtzc --no-verify-jwt --yes
 
       - name: Clear legacy video inventory exactly once
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Clear legacy video inventory once'
+        if: (github.event_name == 'push' && github.event.head_commit.message == 'Clear legacy video inventory once') || (github.event_name == 'workflow_dispatch' && inputs.clear_inventory)
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           SHAGHAF_DISCOVERY_CRON_SECRET: ${{ secrets.SHAGHAF_DISCOVERY_CRON_SECRET }}
