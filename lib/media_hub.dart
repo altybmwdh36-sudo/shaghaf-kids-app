@@ -8,7 +8,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:video_player/video_player.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'backend.dart';
 
@@ -36,16 +35,6 @@ class ShaghafVideo {
   String? get youtubeId => YoutubePlayer.convertUrlToId(videoUrl);
 }
 
-/// Accept only URLs that the installed player can actually open.
-bool _isSupportedPlaybackUrl(String value) {
-  final normalized = value.trim();
-  if (normalized.isEmpty) return false;
-  if (YoutubePlayer.convertUrlToId(normalized) != null) return true;
-  final uri = Uri.tryParse(normalized);
-  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
-  return RegExp(r'\.(mp4|m4v|webm|m3u8)$', caseSensitive: false)
-      .hasMatch(uri.path);
-}
 class VideoLibraryScreen extends StatefulWidget {
   const VideoLibraryScreen({super.key, this.initialQuery = ''});
   final String initialQuery;
@@ -59,7 +48,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   List<ShaghafVideo> remoteVideos = [];
   bool loadingRemote = false;
   bool hasMoreRemote = false;
-  static const int _pageSize = 30;
   bool connected = false;
   String? connectionMessage;
   String? _externalDiscoveryDiagnostic;
@@ -67,7 +55,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   bool _speechAvailable = false;
   bool _listening = false;
   Timer? _connectionRetryTimer;
-  int _publishedOffset = 0;
 
   @override
   void initState() {
@@ -141,66 +128,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   final Set<String> savedVideoUrls = <String>{};
   final List<ShaghafVideo> savedVideos = <ShaghafVideo>[];
 
-  // Keep a small on-device copy of already-published metadata. This lets
-  // the feed remain browsable when Supabase is temporarily unavailable.
-  static const String _feedCacheKey = 'shaghaf_published_feed_cache_v1';
-  static const int _maxCachedFeedItems = 80;
-
-  Future<void> _savePublishedFeedCache(List<ShaghafVideo> videos) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final payload = videos.take(_maxCachedFeedItems).map((v) => {
-        'title': v.title,
-        'description': v.description.length > 700 ? v.description.substring(0, 700) : v.description,
-        'category': v.category,
-        'thumbnail': v.thumbnail,
-        'videoUrl': v.videoUrl,
-        'sourceName': v.sourceName,
-      }).toList();
-      await prefs.setString(_feedCacheKey, jsonEncode(payload));
-    } catch (_) {
-      // A full device or unavailable local storage must not interrupt browsing.
-    }
-  }
-
-  Future<List<ShaghafVideo>> _readPublishedFeedCache() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_feedCacheKey);
-      if (raw == null || raw.isEmpty) return <ShaghafVideo>[];
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      return decoded.map((item) {
-        final v = Map<String, dynamic>.from(item as Map);
-        return ShaghafVideo(
-          title: (v['title'] ?? '').toString(),
-          description: (v['description'] ?? '').toString(),
-          category: (v['category'] ?? 'متنوع').toString(),
-          thumbnail: (v['thumbnail'] ?? '').toString(),
-          videoUrl: (v['videoUrl'] ?? '').toString(),
-          sourceName: (v['sourceName'] ?? 'نسخة محفوظة على الجهاز').toString(),
-        );
-      }).where((v) => v.title.isNotEmpty && _isSupportedPlaybackUrl(v.videoUrl) &&
-          !isShaghafBlockedSearch('${v.title} ${v.description} ${v.category}')).toList();
-    } catch (_) {
-      return <ShaghafVideo>[];
-    }
-  }
-
-  Future<void> _showCachedFeedIfAvailable() async {
-    if (shaghafDiagnosticMode) return;
-    final cached = await _readPublishedFeedCache();
-    if (!mounted || cached.isEmpty || remoteVideos.isNotEmpty) return;
-    // Cached feed items were already returned by a provider; do not apply a
-    // second exact-text match that can hide translated/related search results.
-    final visible = cached;
-    if (visible.isEmpty || !mounted || remoteVideos.isNotEmpty) return;
-    setState(() {
-      remoteVideos = visible;
-      connected = false;
-      connectionMessage = 'تعذر الاتصال مؤقتاً؛ نعرض نسخة محفوظة من فيديوهات سبق نشرها. قد لا تعمل بعض الروابط حتى عودة المصدر.';
-    });
-  }
-
   Future<void> _purgeLegacyVideoInventory() async {
     const resetKey = 'shaghaf_video_inventory_reset_20261202';
     try {
@@ -209,7 +136,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       for (final key in prefs.getKeys()) {
         if (key == 'shaghaf_saved_videos' ||
             key == 'shaghaf_saved_video_urls' ||
-            key == _feedCacheKey ||
+            key == 'shaghaf_published_feed_cache_v1' ||
             key.startsWith('shaghaf_external_suggestions_')) {
           await prefs.remove(key);
         }
@@ -259,17 +186,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   }
 
   bool _blockedWarningShown = false;
-  int _categoryPriority(String category) {
-    if (const {'القرآن الكريم','تحفيظ القرآن والتجويد','الدين والأخلاق',
-      'قصص الأنبياء والصالحين','قصص النساء والصالحات'}.contains(category)) return 0;
-    if (const {'التربية والقيم والأسرة','مهارات الحياة للفتيات',
-      'تعليم الأطفال والكرتون الهادف','الطبخ','الخياطة'}.contains(category)) return 1;
-    if (const {'التعليم والمعرفة','التحفيز والدراسة','المشاريع والابتكار',
-      'الاختراعات والهندسة','العلوم والاكتشاف'}.contains(category)) return 2;
-    if (const {'الأخبار اليومية الموثوقة','ترندات اليوم المفيدة'}.contains(category)) return 3;
-    if (const {'الفكاهة النظيفة','الطبيعة والوثائقيات'}.contains(category)) return 4;
-    return 4;
-  }
 
 
   Future<void> _showBlockedSearchWarning() async {
@@ -296,67 +212,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     );
   }
 
-  // Read the persistent inventory written by the official/free-source
-  // discovery Edge Function. These are clearly labeled as external suggestions,
-  // not as content reviewed or endorsed by Shaghaf.
-  Future<List<ShaghafVideo>> _fetchPersistedDiscoveredVideos() async {
-    final client = Supabase.instance.client;
-    final discovered = <ShaghafVideo>[];
-    try {
-      final rows = await client
-          .from('shaghaf_discovered_videos')
-          .select('title,description,category,thumbnail_url,video_url,source_name,last_seen_at')
-          .eq('is_active', true)
-          .order('last_seen_at', ascending: false)
-          .limit(60);
-      discovered.addAll((rows as List).map<ShaghafVideo>((row) {
-        final data = Map<String, dynamic>.from(row as Map);
-        return ShaghafVideo(
-          title: (data['title'] ?? '').toString(),
-          description: (data['description'] ?? '').toString(),
-          category: (data['category'] ?? 'محتوى مفتوح').toString(),
-          thumbnail: (data['thumbnail_url'] ?? '').toString(),
-          videoUrl: (data['video_url'] ?? '').toString(),
-          sourceName: 'اقتراح خارجي • ' + (data['source_name'] ?? 'مصدر مجاني').toString(),
-        );
-      }).where((video) => video.title.isNotEmpty &&
-          _isSupportedPlaybackUrl(video.videoUrl) &&
-          !isShaghafBlockedSearch(video.title + ' ' + video.description + ' ' + video.category)));
-    } catch (_) {
-      // Keep the published Shaghaf feed available if this optional inventory
-      // table has not been migrated yet or is temporarily unavailable.
-    }
-
-    try {
-      final rows = await client
-          .from('videos')
-          .select('title,description,category,language,video_url,created_at')
-          .eq('status', 'published')
-          .order('created_at', ascending: false)
-          .limit(60);
-      discovered.addAll((rows as List).map<ShaghafVideo>((row) {
-        final data = Map<String, dynamic>.from(row as Map);
-        final url = (data['video_url'] ?? '').toString();
-        final youtubeId = YoutubePlayer.convertUrlToId(url);
-        return ShaghafVideo(
-          title: (data['title'] ?? '').toString(),
-          description: (data['description'] ?? '').toString(),
-          category: (data['category'] ?? 'محتوى مفتوح').toString(),
-          thumbnail: youtubeId == null ? '' : 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg',
-          videoUrl: url,
-          sourceName: 'منصة شغف • ' + (data['language'] ?? 'العربية').toString() + ' • منشور',
-        );
-      }).where((video) => video.title.isNotEmpty &&
-          _isSupportedPlaybackUrl(video.videoUrl) &&
-          !isShaghafBlockedSearch(video.title + ' ' + video.description + ' ' + video.category)));
-    } catch (_) {
-      // Published-video feed is an optional second source.
-    }
-    final seen = <String>{};
-    return discovered.where((video) => seen.add(video.videoUrl)).toList();
-  }
-  // Public video providers are the primary discovery path; YouTube is optional fallback only.
-  // External results remain clearly labeled as unreviewed suggestions.
+  // Public free video providers are the only discovery path; suggestions are not human-reviewed.
   Future<List<ShaghafVideo>> _fetchExternalSuggestions(String searchTerm) async {
     final term = searchTerm.trim().isEmpty
         ? 'علوم وفضاء وتعليم للأطفال'
@@ -440,7 +296,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     unawaited(recordShaghafBrowseEvent('search', category: 'بحث الفيديوهات'));
     setState(() {
       query = term;
-      _publishedOffset = 0;
       loadingRemote = true;
       isExternalSuggestions = false;
       connectionMessage = null;
