@@ -32,38 +32,19 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy youtube-search --project-ref xdkrvwjkaazaybppxtzc --yes
-      - name: Smoke test YouTube search endpoint
+      - name: Verify YouTube API proxy remains disabled
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "$SUPABASE_ANON_KEY" ]; then
-            echo "::error::SUPABASE_ANON_KEY is missing from GitHub Actions secrets."
-            exit 1
-          fi
           status=$(curl --silent --show-error --output response.json --write-out "%{http_code}" \
-            --max-time 25 \
+            --max-time 15 \
             --request POST "https://xdkrvwjkaazaybppxtzc.supabase.co/functions/v1/youtube-search" \
             --header "Content-Type: application/json" \
             --header "apikey: $SUPABASE_ANON_KEY" \
             --header "Authorization: Bearer $SUPABASE_ANON_KEY" \
-            --data '{"q":"تعليم العلوم والفضاء للأطفال","maxResults":5}')
+            --data '{"q":"science education","maxResults":5}')
           echo "HTTP status: $status"
-          if [ "$status" != "200" ]; then
-            echo "::error::YouTube search endpoint returned HTTP $status."
-            jq '{error,status,detail}' response.json || true
-            exit 1
-          fi
-          if [ "$(jq -r '.quotaExceeded // false' response.json)" = "true" ]; then
-            echo "YouTube quota is currently exhausted; endpoint correctly reported automatic retry time."
-            jq '{source,quotaExceeded,retryAt}' response.json
-            exit 0
-          fi
-          count=$(jq '.items | length' response.json)
-          echo "Returned video suggestions: $count"
-          if [ "$count" -lt 1 ]; then
-            echo "::error::Endpoint responded, but returned no video suggestions."
-            jq '{error,source,items}' response.json || true
-            exit 1
-          fi
-          echo "YouTube search smoke test passed."
+          test "$status" = "410"
+          jq -e '.code == "YOUTUBE_API_PAUSED" and (.items | length == 0)' response.json >/dev/null
+          echo "YouTube API proxy is disabled; no YouTube quota is consumed."
