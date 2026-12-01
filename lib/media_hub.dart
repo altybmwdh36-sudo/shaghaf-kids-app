@@ -61,6 +61,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   static const int _pageSize = 30;
   bool connected = false;
   String? connectionMessage;
+  String? _externalDiscoveryDiagnostic;
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _speechAvailable = false;
   bool _listening = false;
@@ -419,6 +420,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         .timeout(const Duration(seconds: 10), onTimeout: () => false);
     if (!backendReady) return <ShaghafVideo>[];
 
+    _externalDiscoveryDiagnostic = null;
     final prefs = await SharedPreferences.getInstance();
     var results = <ShaghafVideo>[];
 
@@ -431,6 +433,17 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       );
       final payload = response.data;
       if (payload is Map && payload['items'] is List) {
+        final diagnostics = payload['sourceDiagnostics'];
+        if (diagnostics is List) {
+          _externalDiscoveryDiagnostic = diagnostics.map((entry) {
+            if (entry is! Map) return '';
+            final source = (entry['source'] ?? '').toString();
+            final count = (entry['results'] ?? 0).toString();
+            final status = (entry['status'] ?? '').toString();
+            final detail = (entry['error'] ?? '').toString();
+            return '$source: $count ($status)${detail.isEmpty ? '' : ' - $detail'}';
+          }).where((line) => line.isNotEmpty).join(' | ');
+        }
         results = (payload['items'] as List).map<ShaghafVideo>((item) {
           final data = Map<String, dynamic>.from(item as Map);
           final source = (data['source'] ?? 'مصدر خارجي').toString();
@@ -448,8 +461,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
                 RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl))).toList();
       }
-    } catch (_) {
-      // Free providers can fail independently; continue to cache/optional fallback.
+    } catch (error) {
+      _externalDiscoveryDiagnostic =
+          'تعذر استدعاء free-media-search: ${error.runtimeType}: $error';
     }
 
     // Diagnostic mode must show only live results from this request.
@@ -608,7 +622,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             hasMoreRemote = false;
             connected = true;
             connectionMessage = suggestions.isEmpty
-                ? 'لم تصل نتائج مباشرة الآن. جرّب تحديث الصفحة أو بحثاً آخر.'
+                ? 'لم تصل نتائج مباشرة الآن. ${_externalDiscoveryDiagnostic ?? 'لم يُرجع الخادم تفاصيل إضافية.'}'
                 : 'فيديوهات مباشرة من مصادر خارجية؛ ليست منشورات تحريرية من شغف.';
           });
         }
