@@ -10,6 +10,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  test('نسخة الإصدار لا تعمل بوضع التشخيص الذي يتجاوز مسار النشر', () {
+    expect(shaghafDiagnosticMode, isFalse);
+  });
+
   test('يحجب البحث عن العري والمحتوى الجنسي والاحتيال', () {
     expect(isShaghafBlockedSearch('اباحية ومقاطع عارية'), isTrue);
     expect(isShaghafBlockedSearch('البحث عن الجنس ومحتوى للكبار'), isTrue);
