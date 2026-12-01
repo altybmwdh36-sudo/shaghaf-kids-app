@@ -46,7 +46,7 @@ const providerQuery = (query: string): string => {
     [/رياضة|كرة|لاعبين/i, "sports"],
   ];
   const terms = mappings.filter(([pattern]) => pattern.test(query)).map(([, term]) => term);
-  return [...new Set(terms)].join(" ") || "science education documentary";
+  return terms.length ? [...new Set(terms)].join(" ") : query;
 };
 const clean = (value: unknown, max = 700) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -463,21 +463,49 @@ Deno.serve(async (request: Request): Promise<Response> => {
       pexels(searchQuery),
       pixabay(searchQuery),
     ]);
-    const sourceDiagnostics = providers.map((provider, index) => ({
-      source: sourceNames[index],
-      status: provider.status === "fulfilled" ? "ok" : "error",
-      results: provider.status === "fulfilled" ? provider.value.length : 0,
-      ...(provider.status === "rejected" ? { error: clean(String(provider.reason?.message ?? provider.reason), 180) } : {}),
-    }));
+    const sourceDiagnostics = providers.map((provider, index) => {
+      const missingKey = (index === 5 && !Deno.env.get("PEXELS_API_KEY")) ||
+        (index === 6 && !Deno.env.get("PIXABAY_API_KEY"));
+      return {
+        source: sourceNames[index],
+        status: provider.status === "rejected" ? "error" : missingKey ? "not_configured" : "ok",
+        results: provider.status === "fulfilled" ? provider.value.length : 0,
+        ...(provider.status === "rejected"
+          ? { error: clean(String(provider.reason?.message ?? provider.reason), 180) }
+          : missingKey ? { error: "API key is not configured; source skipped without a request." } : {}),
+      };
+    });
     const items: Video[] = [];
     const seen = new Set<string>();
     for (const provider of providers) {
       if (provider.status !== "fulfilled") continue;
       for (const item of provider.value) {
         const url = item.videoUrl.trim();
-        const youtubeWatchUrl = youtubeIdFromUrl(url).length > 0;
-        if (!url.startsWith("https://") || (!youtubeWatchUrl &&
-            !/\.(mp4|m4v|webm|m3u8)(?:$|\?)/i.test(url))) continue;
+        let parsed: URL;
+        try { parsed = new URL(url); } catch { continue; }
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password) continue;
+        const allowedHosts: Record<string, string[]> = {
+          "Internet Archive": ["archive.org"],
+          "Wikimedia Commons": ["upload.wikimedia.org"],
+          "NASA": ["images-assets.nasa.gov"],
+          "Library of Congress": ["loc.gov", "tile.loc.gov"],
+          "PeerTube": ["framatube.org", "tilvids.com", "peertube.tv"],
+          "Pexels": ["videos.pexels.com"],
+          "Pixabay": ["cdn.pixabay.com", "pixabay.com"],
+        };
+        const allowedExtensions: Record<string, RegExp> = {
+          "Internet Archive": /\.(mp4|m4v)$/i,
+          "Wikimedia Commons": /\.(mp4|webm)$/i,
+          "NASA": /\.(mp4|m4v)$/i,
+          "Library of Congress": /\.mp4$/i,
+          "PeerTube": /\.(mp4|m3u8)$/i,
+          "Pexels": /\.mp4$/i,
+          "Pixabay": /\.mp4$/i,
+        };
+        const hostAllowed = (allowedHosts[item.source] ?? []).some((host) =>
+          parsed.hostname === host || parsed.hostname.endsWith("." + host));
+        const extensionAllowed = allowedExtensions[item.source]?.test(parsed.pathname) ?? false;
+        if (!hostAllowed || !extensionAllowed) continue;
         if (unsafe(item.title + " " + item.description)) continue;
         if (seen.has(url)) continue;
         seen.add(url);
