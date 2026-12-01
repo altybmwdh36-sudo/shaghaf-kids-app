@@ -110,6 +110,10 @@ jobs:
           jq -e '.sourcesChecked | length == 8' response.json >/dev/null
           jq -e '.sourceDiagnostics | length == 8' response.json >/dev/null
           jq -e '.diagnosticMode == true and .moderationApplied == false' response.json >/dev/null
+          # Every returned URL must match a playback format accepted by the Flutter player.
+          jq -e 'all(.items[]; (.videoUrl | test("^https://")) and
+            ((.videoUrl | test("youtube\\.com/watch|youtu\\.be/")) or
+             (.videoUrl | test("\\.(mp4|m4v|webm|ogv|m3u8)(\\?.*)?$"; "i"))))' response.json >/dev/null
           item_count=$(jq '.items | length' response.json)
           successful_sources=$(jq '[.sourceDiagnostics[] | select(.status == "ok" and .results > 0)] | length' response.json)
           if [ "$item_count" -lt 1 ] || [ "$successful_sources" -lt 1 ]; then
