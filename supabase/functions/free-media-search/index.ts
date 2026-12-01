@@ -1,5 +1,6 @@
-// Free-source fallback aggregator for Shaghaf.
-// No API keys are required. External results are suggestions, not Shaghaf-reviewed content.
+// Live free-source video discovery for Shaghaf.
+// Results are returned directly to the app; no review queue, hold, database inventory, or search cache is used.
+// Basic child-safety and URL validation remains mandatory.
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -531,17 +532,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return json({ error: "This search is not allowed", items: [] }, 400);
     }
 
-    const diagnosticMode = body?.diagnostic === true;
+    // Always query providers live. Deliberately do not read or write the old
+    // cache/discovery tables: the app feed is populated directly from this response.
+    const diagnosticMode = true;
     const searchQuery = providerQuery(q);
-    const cacheKey = await queryHash(normalize(searchQuery));
-    // Diagnostic runs always query live providers; never reuse cached results.
-    if (!diagnosticMode) {
-      const cached = await readSearchCache(cacheKey);
-      if (cached && Array.isArray(cached.items)) {
-        const savedCount = await saveDiscoveredVideos(cached.items as Video[]);
-        return json({ ...cached, cache: "hit", savedCount });
-      }
-    }
     const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress", "PeerTube", "Pexels", "Pixabay", "You.com Search"];
     const providers = await Promise.allSettled([
       internetArchive(searchQuery),
@@ -583,13 +577,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
       reviewed: false,
       diagnosticMode,
       moderationApplied: false,
-      cache: diagnosticMode ? "bypassed-for-live-diagnostic" : "miss",
+      delivery: "direct-live",
+      persistenceDisabled: true,
+      cache: "disabled-live-results",
     };
-    if (!diagnosticMode) {
-      await writeSearchCache(cacheKey, normalize(searchQuery), payload);
-      const savedCount = await saveDiscoveredVideos(payload.items);
-      return json({ ...payload, savedCount });
-    }
     return json(payload);
   } catch {
     return json({ error: "Free media search failed", items: [] }, 200);
