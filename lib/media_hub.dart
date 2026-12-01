@@ -461,7 +461,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     return combined;
   }
 
-  // Members search only videos that have passed Shaghaf's admin review.
+  // Private test mode: discovery is independent of Shaghaf admin review.
   // PRIVATE TEST MODE: bypass Shaghaf admin publication/review and database feeds.
   // Discover directly from configured external providers; retain playback URL checks.
   Future<void> searchVideos(String searchTerm) async {
