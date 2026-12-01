@@ -43,7 +43,7 @@ bool _isSupportedPlaybackUrl(String value) {
   if (YoutubePlayer.convertUrlToId(normalized) != null) return true;
   final uri = Uri.tryParse(normalized);
   if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
-  return RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)$', caseSensitive: false)
+  return RegExp(r'\.(mp4|m4v|webm|m3u8)$', caseSensitive: false)
       .hasMatch(uri.path);
 }
 class VideoLibraryScreen extends StatefulWidget {
@@ -416,7 +416,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
             video.videoUrl.startsWith('https://') &&
             !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}') &&
             (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
-                RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl))).toList();
+                RegExp(r'\.(mp4|m4v|webm|m3u8)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl))).toList();
       }
     } catch (error) {
       _externalDiscoveryDiagnostic =
@@ -508,7 +508,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         );
       }).where((video) => video.title.isNotEmpty && video.videoUrl.startsWith('https://') &&
           (YoutubePlayer.convertUrlToId(video.videoUrl) != null ||
-              RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl)) &&
+              RegExp(r'\.(mp4|m4v|webm|m3u8)(?:$|\?)', caseSensitive: false).hasMatch(video.videoUrl)) &&
           !isShaghafBlockedSearch('${video.title} ${video.description} ${video.category}')).toList();
       found.sort((a, b) => _categoryPriority(a.category).compareTo(_categoryPriority(b.category)));
       _publishedOffset = rows.length;
@@ -980,7 +980,7 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
       final uri = Uri.tryParse(widget.video.videoUrl);
       final isDirectVideo = uri != null &&
           uri.scheme == 'https' &&
-          RegExp(r'\.(mp4|m4v|webm|ogv|m3u8)$', caseSensitive: false).hasMatch(uri.path);
+          RegExp(r'\.(mp4|m4v|webm|m3u8)$', caseSensitive: false).hasMatch(uri.path);
       if (youtubeId == null && !isDirectVideo) {
         if (mounted) {
           setState(() {
