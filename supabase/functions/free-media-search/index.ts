@@ -17,9 +17,9 @@ const blockedTerms = [
   "مقاطع فاضحه", "صور فاضحه", "للكبار فقط", "دموي", "ذبح", "تعذيب", "احتيال", "نصب", "ربح مضمون",
 ];
 const normalize = (value: string) => value.toLowerCase().normalize("NFKC")
-  .replace(/[\\u064B-\\u065F\\u0670]/g, "").replace(/[أإآ]/g, "ا")
+  .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا")
   .replace(/ة/g, "ه").replace(/[ـ]/g, " ")
-  .replace(/[^\\p{L}\\p{N}]+/gu, " ").replace(/\\s+/g, " ").trim();
+  .replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
 const unsafe = (value: string) => {
   const text = " " + normalize(value) + " ";
   // Match complete words/phrases only; substring matches can reject safe titles.
