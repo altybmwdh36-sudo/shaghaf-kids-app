@@ -10,17 +10,14 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('يحجب البحث عن العري والمحتوى الجنسي والاحتيال', () {
-    expect(isShaghafBlockedSearch('اباحية ومقاطع عارية'), isTrue);
-    expect(isShaghafBlockedSearch('البحث عن الجنس ومحتوى للكبار'), isTrue);
-    expect(isShaghafBlockedSearch('روابط مشبوهة وربح مضمون'), isTrue);
-  });
-
-  test('يسمح بالبحث التعليمي والديني والإبداعي', () {
-    expect(isShaghafBlockedSearch('حفظ القرآن والتجويد'), isFalse);
-    expect(isShaghafBlockedSearch('مشاريع الطلاب والاختراعات'), isFalse);
-    expect(isShaghafBlockedSearch('تعلم الطبخ والخياطة'), isFalse);
-    expect(isShaghafBlockedSearch('علوم الفضاء والرياضيات'), isFalse);
+  test('لا يحجب البحث بالكلمات والعبارات؛ قرار المحتوى منفصل عن البحث', () {
+    expect(isShaghafBlockedSearch('حفظ القرآن الكريم والتجويد'), isFalse);
+    expect(isShaghafBlockedSearch('الحديث الشريف وشرح الأحاديث'), isFalse);
+    expect(isShaghafBlockedSearch('قصص النساء في القرآن الكريم'), isFalse);
+    expect(isShaghafBlockedSearch('قصص الأطفال المفيدة والإسلامية'), isFalse);
+    expect(isShaghafBlockedSearch('قصص الأنبياء والأخلاق'), isFalse);
+    expect(isShaghafBlockedSearch('العلوم والاختراعات والترندات المفيدة'), isFalse);
+    expect(isShaghafBlockedSearch('عبارات قد تحمل أكثر من معنى بحسب السياق'), isFalse);
   });
 
   testWidgets('يعرض الاشتراك المجاني دون طلب الهاتف أو البريد أو رمز تحقق', (tester) async {

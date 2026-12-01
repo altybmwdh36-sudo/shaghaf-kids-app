@@ -1,5 +1,5 @@
 // Free-source fallback aggregator for Shaghaf.
-// No API keys are required. External results are suggestions, not Shaghaf-reviewed content.
+// Public discovery sources work without keys; Pexels and Pixabay are optional keyed providers. Results remain unreviewed suggestions.
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -7,20 +7,18 @@ const corsHeaders = {
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
-  headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" },
+  headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
 });
-const blockedTerms = [
-  "porn", "xxx", "adult", "sex", "sexual", "nude", "naked", "sexy", "gore", "torture", "beheading",
-  "اباحي", "اباحية", "جنسي", "جنس", "عري", "تعري", "اغراء", "ايحاءات", "ملابس داخلية",
-  "مقاطع فاضحه", "صور فاضحه", "للكبار فقط", "دموي", "ذبح", "تعذيب", "احتيال", "نصب", "ربح مضمون",
-];
+// Cache normalization only: this is not a content filter and never rejects a topic.
 const normalize = (value: string) => value.toLowerCase().normalize("NFKC")
-  .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا")
-  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\s+/g, " ").trim();
-const unsafe = (value: string) => {
-  const text = normalize(value);
-  return blockedTerms.some((term) => text.includes(normalize(term)));
-};
+  .replace(/[\\u064B-\\u065F\\u0670]/g, "")
+  .replace(/[أإآ]/g, "ا").replace(/ة/g, "ه")
+  .replace(/\\s+/g, " ").trim();
+
+// Search terms and metadata keywords are not used as a blanket rejection rule.
+// These are unreviewed suggestions and are never promoted to Shaghaf-published
+// content by this endpoint.
+const unsafe = (_value: string) => false;
 
 // Public providers index most records with English metadata. Translate common
 // Arabic topic words into provider-friendly English search terms so the Arabic
@@ -35,11 +33,18 @@ const providerQuery = (query: string): string => {
     [/تاريخ|حضارة|ثقافة/i, "history culture"],
     [/طبيعة|حيوان|حيوانات|بيئة/i, "nature wildlife environment"],
     [/طب|صحة|جسم|طبي/i, "medicine health human body"],
-    [/قرآن|قران|اسلام|اسلامي|اخلاق|انبياء|قصص/i, "religion history educational documentary"],
+    [/قرآن|قران|تجويد|تلاوة/i, "Quran recitation tajweed Islamic education"],
+    [/حديث|سيرة|نبوية|انبياء|أنبياء/i, "Hadith Prophet biography prophets stories"],
+    [/نساء|مريم|آسية|اسيا/i, "women in Quran Maryam Asiya Quran stories"],
+    [/قصص|حكايات|اطفال|أطفال/i, "children stories Islamic stories moral stories"],
+    [/اسلام|اسلامي|اخلاق/i, "religion Islamic education morals"],
     [/رياضة|كرة|لاعبين/i, "sports"],
   ];
   const terms = mappings.filter(([pattern]) => pattern.test(query)).map(([, term]) => term);
-  return [...new Set(terms)].join(" ") || "science education documentary";
+  const translated = [...new Set(terms)].join(" ");
+  // Keep the user's exact Arabic terms as well as English provider keywords.
+  // If no mapping exists, search the actual phrase instead of unrelated generic science videos.
+  return translated ? query + " " + translated : query;
 };
 const clean = (value: unknown, max = 700) =>
   typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -256,7 +261,7 @@ async function wikimedia(q: string): Promise<Video[]> {
     const mime = String(info?.mime ?? "").toLowerCase();
     const videoUrl = clean(info?.url, 1000);
     if (!title || !videoUrl.startsWith("https://") || !mime.startsWith("video/") ||
-        !/\.(mp4|webm|ogv)(?:$|\?)/i.test(videoUrl) || unsafe(title)) return [];
+        !/\.(mp4|webm)(?:$|\?)/i.test(videoUrl) || unsafe(title)) return [];
     return [{
       title, description: "ملف فيديو من Wikimedia Commons؛ تحقق من صفحة الملف لمعرفة الترخيص وشروط الاستخدام.",
       category: "مواد تعليمية مفتوحة", thumbnail: clean(info?.thumburl, 1000),
@@ -402,7 +407,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const url = item.videoUrl.trim();
         const peerTubeStream = item.source === "PeerTube";
         if (!url.startsWith("https://") || (!peerTubeStream &&
-            !/\.(mp4|m4v|webm|ogv)(?:$|\?)/i.test(url))) continue;
+            !/\.(mp4|m4v|webm)(?:$|\?)/i.test(url))) continue;
         if (unsafe(item.title + " " + item.description)) continue;
         if (seen.has(url)) continue;
         seen.add(url);
@@ -423,7 +428,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
       await writeSearchCache(cacheKey, normalize(searchQuery), payload);
     }
     return json(payload);
-  } catch {
-    return json({ error: "Free media search failed", items: [] }, 200);
+  } catch (error) {
+    // Log a bounded diagnostic for Supabase logs; never return secrets or stack traces to clients.
+    console.error("free-media-search failed:", clean(error instanceof Error ? error.message : String(error), 240));
+    return json({ error: "Free media search failed", items: [] }, 500);
   }
 });

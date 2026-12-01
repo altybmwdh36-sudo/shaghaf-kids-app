@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/gemini-video-moderation, repair/flutter-app-structure, restore/main-compatible, repair/shaghaf-release-2026]
+    branches: [main, feature/gemini-video-moderation, repair/flutter-app-structure, restore/main-compatible, repair/shaghaf-release-2026, repair/fix-shaghaf-functions-2026-12-01]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -22,6 +22,10 @@ jobs:
           deno-version: v2.x
       - name: Type-check free media Edge Function
         run: deno check supabase/functions/free-media-search/index.ts
+      - name: Type-check YouTube search Edge Function
+        run: deno check supabase/functions/youtube-search/index.ts
+      - name: Type-check video discovery Edge Function
+        run: deno check supabase/functions/discover-videos/index.ts
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

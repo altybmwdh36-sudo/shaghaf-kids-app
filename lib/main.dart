@@ -94,7 +94,15 @@ class _ShaghafAppState extends State<ShaghafApp> {
     // When Supabase is configured, complete the subscriber insert before
     // entering the app. If offline/unconfigured, keep local access and sync
     // the registration on the next launch when the backend is reachable.
-    if (ready) await submitShaghafJoinRequest(memberName);
+    if (ready) {
+      // Subscriber registration is best-effort; a temporary RPC/database
+      // failure must not prevent the member from entering the local app.
+      try {
+        await submitShaghafJoinRequest(memberName);
+      } catch (_) {
+        // The local profile is saved below and registration is retried on launch.
+      }
+    }
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('shaghaf_member_name', memberName.trim());
@@ -547,7 +555,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ])),
-        if (query.trim().isNotEmpty) Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 8), child: Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => setState(() => tab = 3), icon: const Icon(Icons.travel_explore), label: const Text('اكتشف الفيديوهات على الإنترنت')))),
+        if (query.trim().isNotEmpty) Padding(padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 8), child: Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => setState(() => tab = 1), icon: const Icon(Icons.travel_explore), label: const Text('اكتشف الفيديوهات على الإنترنت')))),
         SizedBox(height: 48, child: ListView(scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           children: categories.map((c) => Padding(padding: const EdgeInsets.symmetric(horizontal: 4),

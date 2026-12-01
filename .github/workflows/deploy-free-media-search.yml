@@ -59,7 +59,7 @@ jobs:
           if [ "${#args[@]}" -gt 0 ]; then
             supabase secrets set "${args[@]}" --project-ref xdkrvwjkaazaybppxtzc
           else
-            echo "No optional Pexels/Pixabay keys configured; PeerTube and the four existing sources remain active."
+            echo "No optional Pexels/Pixabay keys configured; public providers remain active."
           fi
       - name: Deploy free media search
         env:
@@ -94,10 +94,9 @@ jobs:
           item_count=$(jq '.items | length' response.json)
           successful_sources=$(jq '[.sourceDiagnostics[] | select(.status == "ok" and .results > 0)] | length' response.json)
           if [ "$item_count" -lt 1 ] || [ "$successful_sources" -lt 1 ]; then
-            echo "::error::No playable media results were returned by any free provider."
+            echo "::error::No playable media results were returned by any public provider."
             jq '.sourceDiagnostics' response.json
             exit 1
           fi
           echo "Endpoint smoke test passed. Returned items: $item_count"
-          echo "Per-source results (a single provider outage does not block fallback sources):"
           jq -r '.sourceDiagnostics[] | "  - \(.source): \(.status), \(.results) result(s)\(if .error then ", error: " + .error else "" end)"' response.json
