@@ -75,9 +75,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     searchController.text = query;
     unawaited(_initializeVoiceSearch());
     unawaited(recordShaghafBrowseEvent('feed_open'));
-    _restoreSavedVideos();
-    if (!shaghafDiagnosticMode) unawaited(_showCachedFeedIfAvailable());
-    refreshOnlineVideos();
+    // One-time reset: discard every legacy saved/cached video before loading fresh results.
+    unawaited(_purgeLegacyVideoInventory().then((_) {
+      if (mounted && !loadingRemote) refreshOnlineVideos();
+    }));
     // Retry the online library periodically so a connection restored after
     // opening the screen is picked up without requiring an app restart.
     _connectionRetryTimer = Timer.periodic(const Duration(seconds: 25), (_) {
@@ -196,6 +197,28 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       connected = false;
       connectionMessage = 'تعذر الاتصال مؤقتاً؛ نعرض نسخة محفوظة من فيديوهات سبق نشرها. قد لا تعمل بعض الروابط حتى عودة المصدر.';
     });
+  }
+
+  Future<void> _purgeLegacyVideoInventory() async {
+    const resetKey = 'shaghaf_video_inventory_reset_20261202';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(resetKey) == true) return;
+      for (final key in prefs.getKeys()) {
+        if (key == 'shaghaf_saved_videos' ||
+            key == 'shaghaf_saved_video_urls' ||
+            key == _feedCacheKey ||
+            key.startsWith('shaghaf_external_suggestions_')) {
+          await prefs.remove(key);
+        }
+      }
+      savedVideos.clear();
+      savedVideoUrls.clear();
+      if (mounted) setState(() {});
+      await prefs.setBool(resetKey, true);
+    } catch (_) {
+      // Local cleanup failure must not prevent live discovery from starting.
+    }
   }
 
   Future<void> _restoreSavedVideos() async {
@@ -424,8 +447,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     if (!backendReady) return <ShaghafVideo>[];
 
     final prefs = await SharedPreferences.getInstance();
-    final cacheId = base64Url.encode(utf8.encode(term.toLowerCase())).replaceAll('=', '');
-    final cacheKey = 'shaghaf_external_suggestions_$cacheId';
     var results = <ShaghafVideo>[];
 
     // 1) Use the external media-search engine first. This avoids
@@ -481,7 +502,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       // Keep the merged cloud-discovered inventory on this device too.
       // If Supabase or discovery providers go offline on a later launch,
       // _showCachedFeedIfAvailable can still show these previously fetched items.
-      await _savePublishedFeedCache(combined);
       try {
         await prefs.setString(cacheKey, jsonEncode({
           'savedAt': DateTime.now().millisecondsSinceEpoch,
@@ -494,41 +514,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
         // Cache storage is optional.
       }
       return combined;
-    }
-
-    // 2) Reuse recent external-source results if the providers are temporarily down.
-    try {
-      final cached = prefs.getString(cacheKey);
-      if (cached != null) {
-        final decoded = jsonDecode(cached) as Map<String, dynamic>;
-        final savedAt = (decoded['savedAt'] as num?)?.toInt() ?? 0;
-        if (DateTime.now().millisecondsSinceEpoch - savedAt <
-            const Duration(hours: 12).inMilliseconds) {
-          final values = decoded['items'] as List<dynamic>? ?? <dynamic>[];
-          final restored = values.map<ShaghafVideo>((item) {
-            final data = Map<String, dynamic>.from(item as Map);
-            return ShaghafVideo(
-              title: (data['title'] ?? '').toString(),
-              description: (data['description'] ?? '').toString(),
-              category: (data['category'] ?? '').toString(),
-              thumbnail: (data['thumbnail'] ?? '').toString(),
-              videoUrl: (data['videoUrl'] ?? '').toString(),
-              sourceName: (data['sourceName'] ?? '').toString(),
-            );
-          }).where((v) => v.title.isNotEmpty && v.videoUrl.startsWith('https://') &&
-              !isShaghafBlockedSearch('${v.title} ${v.description} ${v.category}')).toList();
-          if (restored.isNotEmpty) {
-            final seenCached = <String>{};
-            final savedNow = await _fetchPersistedDiscoveredVideos();
-            return <ShaghafVideo>[
-              ...restored.where((video) => seenCached.add(video.videoUrl)),
-              ...savedNow.where((video) => seenCached.add(video.videoUrl)),
-            ];
-          }
-        }
-      }
-    } catch (_) {
-      // Ignore malformed or expired cache.
     }
 
     // 3) YouTube is a last-resort optional source, never a dependency.
