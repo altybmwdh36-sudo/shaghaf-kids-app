@@ -72,11 +72,9 @@ async function youMcpPost(message: Record<string, unknown>, sessionId = ""): Pro
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "Accept": "application/json, text/event-stream",
+    "MCP-Protocol-Version": YOU_MCP_VERSION,
   };
-  if (sessionId) {
-    headers["Mcp-Session-Id"] = sessionId;
-    headers["MCP-Protocol-Version"] = YOU_MCP_VERSION;
-  }
+  if (sessionId) headers["Mcp-Session-Id"] = sessionId;
   const response = await fetch(YOU_MCP_URL, {
     method: "POST",
     headers,
