@@ -185,6 +185,10 @@ type MetadataDecision = {
 };
 const exhaustedMetadataProviders = new Set<string>();
 
+// TEMPORARY DIAGNOSTIC SWITCH: Gemini is excluded from all discovery screening.
+// Candidates remain unpublished while full-media inspection is paused.
+const GEMINI_SCREENING_TEMPORARILY_DISABLED = true;
+
 function extractJsonObject(raw: string): Record<string, unknown> {
   const value = raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
   const start = value.indexOf("{"), end = value.lastIndexOf("}");
@@ -201,12 +205,11 @@ async function metadataAiCheck(title: string, description: string, expectedCateg
     "أعد JSON فقط: {\"safe\":boolean,\"category_match\":boolean,\"confidence\":number,\"suggested_category\":string,\"explanation\":string}. " +
     "إذا كان الوصف غامضاً فلا تفترض السلامة واجعل الثقة أقل من 0.75.";
   const providers: Array<{name:string; key?:string; url:string; model:string; kind:"gemini"|"openai"}> = [
-    { name:"Gemini", key:Deno.env.get("GEMINI_API_KEY"), url:"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent", model:"gemini-2.5-flash-lite", kind:"gemini" },
     { name:"Groq", key:Deno.env.get("GROQ_API_KEY"), url:"https://api.groq.com/openai/v1/chat/completions", model:"llama-3.1-8b-instant", kind:"openai" },
     { name:"OpenRouter-Free", key:Deno.env.get("OPENROUTER_API_KEY"), url:"https://openrouter.ai/api/v1/chat/completions", model:"meta-llama/llama-3.3-70b-instruct:free", kind:"openai" },
   ];
   for (const provider of providers) {
-    if (!provider.key || exhaustedMetadataProviders.has(provider.name)) continue;
+    if (provider.name === "Gemini" || !provider.key || exhaustedMetadataProviders.has(provider.name)) continue;
     try {
       const endpoint = provider.kind === "gemini" ? provider.url + "?key=" + encodeURIComponent(provider.key) : provider.url;
       const response = await fetch(endpoint, {
@@ -466,7 +469,7 @@ Deno.serve(async (req) => {
     };
     let moderationCheckedAt: string | null = null;
     const categoryEligible = Object.prototype.hasOwnProperty.call(SECTIONS, candidate.category);
-    const geminiKey = Deno.env.get("GEMINI_API_KEY");
+    const geminiKey = !GEMINI_SCREENING_TEMPORARILY_DISABLED && Deno.env.get("GEMINI_API_KEY");
 
     // One authoritative pass inspects the actual supported video and its audio.
     // Optional text-classifier providers are deliberately NOT a prerequisite:
@@ -502,6 +505,9 @@ Deno.serve(async (req) => {
     } else if (candidate.licenseApproved !== true) {
       moderationResult = { ...moderationResult, reason:"reuse_rights_unverified",
         details:"حقوق إعادة الاستخدام غير مؤكدة؛ لن يُنشر الفيديو تلقائياً." };
+    } else if (GEMINI_SCREENING_TEMPORARILY_DISABLED) {
+      moderationResult = { ...moderationResult, reason:"gemini_temporarily_disabled",
+        details:"تم إيقاف فحص Gemini مؤقتاً لأغراض التشخيص؛ بقي الفيديو غير منشور حتى استئناف الفحص." };
     } else if (!geminiKey) {
       moderationResult = { ...moderationResult, reason:"full_video_inspection_unavailable",
         details:"فحص الفيديو الكامل غير متاح حالياً؛ سيبقى قيد الانتظار حتى عودة الفحص." };
@@ -731,7 +737,7 @@ Deno.serve(async (req) => {
     skipped_count: skipped.length, skipped: skipped.slice(0, 40),
     discovery_stats: discoveryStats,
     enabled_categories: allCategories.length,
-    moderation: "Candidates in built-in categories auto-publish only when explicit reuse rights are verified and Gemini inspects the direct media with suitability score >= 68/100, confidence >= 0.80 and no safety concerns. Uncertain, unsupported, unlicensed, failed or flagged candidates are automatically quarantined and never published until an automated supported full-media inspection passes.",
+    moderation: "TEMPORARY DIAGNOSTIC: Gemini screening is disabled. Candidates are retained as pending and are not published while full-media inspection is paused.",
     trigger: "scheduled",
     notice: "Automated screening reduces risk but is not a safety guarantee. Uncertain content is not published automatically."
 
