@@ -457,64 +457,54 @@ Deno.serve(async (req) => {
     const metadataFlagged = metadataLooksUnsafe(candidate.title + " " + candidate.description);
     if (metadataFlagged) discoveryStats.candidates.metadataBlocked++;
     let status = "pending";
-    let moderationProvider = "metadata-only";
+    let moderationProvider = "pending-full-media-inspection";
     let moderationResult: Record<string, unknown> = {
       decision: "review",
       reason: metadataFlagged ? "metadata_flagged" : "media_not_inspected",
-      details: metadataFlagged ? "تم حجز الفيديو آلياً بسبب مؤشر في العنوان أو الوصف." :
-        "لم يكتمل الفحص؛ لا يتم النشر اعتماداً على البيانات الوصفية وحدها.",
+      details: metadataFlagged ? "تم حجز الفيديو بسبب مؤشر في العنوان أو الوصف لحين التحقق." :
+        "لم يكتمل فحص الفيديو نفسه؛ لا يُنشر اعتماداً على العنوان أو الوصف فقط.",
     };
     let moderationCheckedAt: string | null = null;
     const categoryEligible = Object.prototype.hasOwnProperty.call(SECTIONS, candidate.category);
-    let metadataDecision: MetadataDecision | null = null;
+    const geminiKey = Deno.env.get("GEMINI_API_KEY");
 
-    // Rotate between free-tier AI text classifiers. A text-only pass is never
-    // sufficient to publish a video; full media inspection remains mandatory.
-    if (!metadataFlagged && categoryEligible) {
-      metadataDecision = await metadataAiCheck(candidate.title, candidate.description, candidate.category);
-      if (metadataDecision) {
-        moderationProvider = metadataDecision.provider + " (metadata screening)";
-        moderationCheckedAt = new Date().toISOString();
-        moderationResult = {
-          decision: metadataDecision.safe && metadataDecision.categoryMatch && metadataDecision.confidence >= 0.75
-            ? "metadata_passed_video_review_required" : "review",
-          safe: metadataDecision.safe, category_match: metadataDecision.categoryMatch,
-          confidence: metadataDecision.confidence, suggested_category: metadataDecision.suggestedCategory,
-          explanation: metadataDecision.explanation,
-          note: "تحليل العنوان والوصف فقط؛ لا يثبت سلامة الفيديو نفسه.",
-        };
-        if (!metadataDecision.safe || !metadataDecision.categoryMatch || metadataDecision.confidence < 0.75) {
-          discoveryStats.candidates.metadataBlocked++;
-        }
-      }
-    }
-
-    if (!metadataFlagged && categoryEligible && candidate.licenseApproved === true &&
-        metadataDecision?.safe === true && metadataDecision.categoryMatch === true &&
-        metadataDecision.confidence >= 0.75 && Deno.env.get("GEMINI_API_KEY")) {
+    // One authoritative pass inspects the actual supported video and its audio.
+    // Optional text-classifier providers are deliberately NOT a prerequisite:
+    // their quota outages must not strand otherwise inspectable candidates.
+    if (!metadataFlagged && categoryEligible && candidate.licenseApproved === true && geminiKey) {
       try {
         const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description, candidate.category);
-        moderationProvider = metadataDecision.provider + " + Gemini full-video inspection";
+        moderationProvider = "Gemini full-video inspection";
         moderationCheckedAt = new Date().toISOString();
-        moderationResult = { ...metadataDecision, ...decision, decision: decision.safe && decision.categoryMatch &&
-          decision.suitabilityScore >= 68 && decision.confidence >= 0.80 && decision.concerns.length === 0
-          ? "auto_approved" : "review" };
-        if (decision.safe && decision.categoryMatch && decision.suitabilityScore >= 68 &&
-            decision.confidence >= 0.80 && decision.concerns.length === 0) status = "published";
+        const confidentlyUnsafe = !decision.safe && decision.confidence >= 0.80 && decision.concerns.length > 0;
+        const approved = decision.safe && decision.categoryMatch &&
+          decision.suitabilityScore >= 68 && decision.confidence >= 0.80 && decision.concerns.length === 0;
+        moderationResult = {
+          ...decision,
+          decision: approved ? "auto_approved" : confidentlyUnsafe ? "auto_rejected" : "review",
+          details: approved ? "اجتاز الفيديو فحص الصورة والصوت والملاءمة الآلي." :
+            confidentlyUnsafe ? "رصد الفحص مخالفة واضحة؛ مُنع الفيديو من النشر." :
+            "نتيجة الفحص غير حاسمة أو لا تطابق القسم؛ أُحيلت للمراجعة البشرية.",
+        };
+        if (approved) status = "published";
+        else if (confidentlyUnsafe) status = "blocked";
       } catch (e) {
         discoveryStats.candidates.moderationFailures++;
         moderationResult = { ...moderationResult, decision:"review", reason:"video_inspection_unavailable",
-          details:e instanceof Error ? e.message.slice(0,300) : "تعذر إكمال فحص الفيديو" };
+          details:e instanceof Error ? e.message.slice(0,300) : "تعذر إكمال فحص الفيديو؛ سيبقى محجوزاً." };
       }
-    } else if (!metadataDecision && !metadataFlagged) {
-      moderationResult = { ...moderationResult, reason:"all_free_metadata_ai_providers_unavailable",
-        details:"تعذرت أدوات التصنيف المجانية أو لم تضبط مفاتيحها؛ يستمر البحث وتبقى النتيجة قيد المراجعة." };
-    } else if (!Deno.env.get("GEMINI_API_KEY") && metadataDecision?.safe) {
-      moderationResult = { ...moderationResult, decision:"review", reason:"full_video_inspection_unavailable",
-        details:"اجتاز العنوان والوصف الفحص الأولي، لكن فحص الفيديو الكامل غير متاح؛ لم يتم النشر التلقائي." };
-    } else if (!candidate.licenseApproved) {
-      moderationResult = { ...moderationResult, decision:"review", reason:"reuse_rights_unverified",
-        details:"حقوق إعادة الاستخدام لم يتم تأكيدها آلياً." };
+    } else if (metadataFlagged) {
+      moderationResult = { ...moderationResult, reason:"metadata_flagged",
+        details:"ظهر مؤشر يحتاج تحققاً؛ لم يُنشر الفيديو ولم يُرفض اعتماداً على كلمة منفردة." };
+    } else if (!categoryEligible) {
+      moderationResult = { ...moderationResult, reason:"unknown_category",
+        details:"القسم غير معتمد؛ أُحيل الفيديو للمراجعة." };
+    } else if (candidate.licenseApproved !== true) {
+      moderationResult = { ...moderationResult, reason:"reuse_rights_unverified",
+        details:"حقوق إعادة الاستخدام غير مؤكدة؛ لن يُنشر الفيديو تلقائياً." };
+    } else if (!geminiKey) {
+      moderationResult = { ...moderationResult, reason:"full_video_inspection_unavailable",
+        details:"فحص الفيديو الكامل غير متاح حالياً؛ سيبقى قيد الانتظار حتى عودة الفحص." };
     }
 
     const videoPayload = {
