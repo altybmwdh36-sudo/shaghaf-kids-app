@@ -58,14 +58,12 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   List<ShaghafVideo> remoteVideos = [];
   bool loadingRemote = false;
   bool hasMoreRemote = false;
-  static const int _pageSize = 30;
   bool connected = false;
   String? connectionMessage;
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _speechAvailable = false;
   bool _listening = false;
   Timer? _connectionRetryTimer;
-  int _publishedOffset = 0;
   // A newer search/refresh supersedes any older in-flight request.
   int _requestSequence = 0;
 
@@ -144,23 +142,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
   // the feed remain browsable when Supabase is temporarily unavailable.
   static const String _feedCacheKey = 'shaghaf_published_feed_cache_v1';
   static const int _maxCachedFeedItems = 80;
-
-  Future<void> _savePublishedFeedCache(List<ShaghafVideo> videos) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final payload = videos.take(_maxCachedFeedItems).map((v) => {
-        'title': v.title,
-        'description': v.description.length > 700 ? v.description.substring(0, 700) : v.description,
-        'category': v.category,
-        'thumbnail': v.thumbnail,
-        'videoUrl': v.videoUrl,
-        'sourceName': v.sourceName,
-      }).toList();
-      await prefs.setString(_feedCacheKey, jsonEncode(payload));
-    } catch (_) {
-      // A full device or unavailable local storage must not interrupt browsing.
-    }
-  }
 
   Future<List<ShaghafVideo>> _readPublishedFeedCache() async {
     try {
@@ -259,22 +240,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     final message = '${video.title}\n\nشاهد هذا الفيديو عبر منصة شغف:\n$url';
     await Share.share(message, subject: video.title);
   }
-
-  int _categoryPriority(String category) {
-    if (const {'القرآن الكريم','تحفيظ القرآن والتجويد','الدين والأخلاق',
-      'قصص الأنبياء والصالحين','قصص النساء والصالحات','قصص النساء في القرآن الكريم',
-      'قصص قرآنية وإسلامية للأطفال'}.contains(category)) return 0;
-    if (const {'التربية والقيم والأسرة','مهارات الحياة للفتيات',
-      'تعليم الأطفال والكرتون الهادف','قصص الأطفال الهادفة',
-      'القصص التربوية والإنسانية الهادفة','الطبخ','الخياطة'}.contains(category)) return 1;
-    if (const {'التعليم والمعرفة','التحفيز والدراسة','المشاريع والابتكار',
-      'الاختراعات والهندسة','العلوم والاكتشاف'}.contains(category)) return 2;
-    if (const {'الأخبار اليومية الموثوقة','ترندات اليوم المفيدة'}.contains(category)) return 3;
-    if (const {'الفكاهة النظيفة','الطبيعة والوثائقيات'}.contains(category)) return 4;
-    return 4;
-  }
-
-
 
   // Fetch external YouTube suggestions through the Shaghaf Edge Function.
   // The API key stays on the server; these items are never labeled as reviewed.
