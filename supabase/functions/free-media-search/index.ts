@@ -610,7 +610,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const peerTubeStream = item.source === "PeerTube";
         const youtubeWatchUrl = youtubeIdFromUrl(url).length > 0;
         if (!url.startsWith("https://") || (!peerTubeStream && !youtubeWatchUrl &&
-            !/\\.(mp4|m4v|webm|ogv|m3u8)(?:$|\\?)/i.test(url))) continue;
+            !/\.(mp4|m4v|webm|ogv|m3u8)(?:$|\?)/i.test(url))) continue;
         if (unsafe(item.title + " " + item.description)) continue;
         if (seen.has(url)) continue;
         seen.add(url);
