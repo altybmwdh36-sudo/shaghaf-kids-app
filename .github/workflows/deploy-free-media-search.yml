@@ -2,7 +2,7 @@ name: Deploy Shaghaf free media sources
 
 on:
   push:
-    branches: [main, repair/fix-shaghaf-functions-2026-12-01]
+    branches: [main]
     paths:
       - "supabase/functions/free-media-search/**"
       - "supabase/migrations/202611300006_free_media_search_cache.sql"
