@@ -713,12 +713,19 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
       ));
       return;
     }
-    // Opening a video must not remove it from the feed or change pagination.
-    final playerItems = List<ShaghafVideo>.unmodifiable(videos);
+    // Never pass unreviewed external suggestions into the swipeable player.
+    // Otherwise a user could swipe from an approved item into an unreviewed one.
+    final playerItems = List<ShaghafVideo>.unmodifiable(
+      videos.where((video) =>
+        !video.sourceName.contains('مقترح خارجي غير معتمد') &&
+        _isSupportedPlaybackUrl(video.videoUrl)),
+    );
+    final safeInitialIndex = playerItems.indexOf(selected);
+    if (safeInitialIndex < 0) return;
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true, useSafeArea: true,
       backgroundColor: Colors.black,
-      builder: (context) => _ShaghafVideoPlayer(videos: playerItems, initialIndex: index),
+      builder: (context) => _ShaghafVideoPlayer(videos: playerItems, initialIndex: safeInitialIndex),
     );
   }
 
