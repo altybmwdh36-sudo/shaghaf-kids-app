@@ -14,6 +14,10 @@ const SECTIONS: Record<string, Section> = {
   "الدين والأخلاق": { category: "الدين والأخلاق", terms: "Islam Islamic education faith worship morals values prophetic guidance" },
   "قصص الأنبياء والصالحين": { category: "قصص الأنبياء والصالحين", terms: "prophets stories Islamic history righteous people lessons" },
   "قصص النساء والصالحات": { category: "قصص النساء والصالحات", terms: "women in Quran righteous Muslim women women scholars role models Islamic history" },
+  "قصص النساء في القرآن الكريم": { category: "قصص النساء في القرآن الكريم", terms: "women mentioned in Quran Maryam mother of Moses wife of Pharaoh Queen of Sheba Quran stories lessons" },
+  "قصص الأطفال الهادفة": { category: "قصص الأطفال الهادفة", terms: "children educational stories moral stories Islamic stories for kids safe animation" },
+  "قصص قرآنية وإسلامية للأطفال": { category: "قصص قرآنية وإسلامية للأطفال", terms: "Quran stories prophets stories Islamic stories for children morals lessons" },
+  "القصص التربوية والإنسانية الهادفة": { category: "القصص التربوية والإنسانية الهادفة", terms: "educational children's stories inspiring true stories kindness values life lessons" },
   "التربية والقيم والأسرة": { category: "التربية والقيم والأسرة", terms: "family education parenting good manners respect modesty personal hygiene values" },
   "مهارات الحياة للفتيات": { category: "مهارات الحياة للفتيات", terms: "educational cooking sewing stitching crafts life skills girls women family skills" },
   "تعليم الأطفال والكرتون الهادف": { category: "تعليم الأطفال والكرتون الهادف", terms: "educational cartoons children animation learning alphabet numbers science moral stories" },
@@ -320,7 +324,7 @@ async function geminiVideoCheck(videoUrl: string, title: string, description: st
 
     const prompt = `أنت مدقق سلامة وملاءمة محتوى لمنصة شغف الموجهة للأطفال واليافعين. القسم المطلوب: ${candidateCategory}. افحص الفيديو المرفق بالصورة والصوت معاً، وليس العنوان فقط. العنوان: ${title}. الوصف: ${description.slice(0, 1200)}.
 تحقق أولاً من أن محتوى الفيديو يطابق القسم المطلوب فعلياً، وليس العنوان فقط. قيّم وجود: محتوى جنسي أو تعرٍ أو إيحاءات أو رقص فاضح أو قصص استغلال أو علاقات محرمة، عنف صادم أو دموي، تنمر أو كراهية أو تحرش، ألفاظ بذيئة، تحديات خطرة أو تعليم إيذاء، ترويج مخدرات أو تدخين أو كحول أو مقامرة، احتيال أو روابط مضللة، أو محتوى غير مناسب للعمر. قيّم أيضاً هل المحتوى هادف أو ترفيهي محترم ومناسب للفئة العمرية.
-لا تفترض أن المحتوى آمن إذا تعذر فهم جزء من الصوت أو الصورة، أو كانت الجودة ضعيفة، أو لم يكن الفيديو واضحاً. لا تعتبر موضوعات الطبخ والخياطة والعلوم والقرآن والدين والطب والتعليم مخالفة لمجرد موضوعها.
+لا تفترض أن المحتوى آمن إذا تعذر فهم جزء من الصوت أو الصورة، أو كانت الجودة ضعيفة، أو لم يكن الفيديو واضحاً. لا تعتبر موضوعات القرآن الكريم والتلاوة والتجويد والتفسير والحديث الشريف والسيرة النبوية وقصص الأنبياء وقصص النساء المذكورات في القرآن وقصص الأطفال الإسلامية والأخلاق والتعليم والعلوم والطبخ والخياطة مخالفة لمجرد موضوعها أو كلمات عنوانها. افهم السياق التعليمي والديني كاملاً.
 أعد JSON فقط بالشكل: {"safe":boolean,"category_match":boolean,"confidence":number,"suitability_score":number,"concerns":string[],"explanation":string}. safe=true فقط إذا لم يظهر أي محتوى محظور أو خطر وكان الفيديو واضحاً. suitability_score درجة من 0 إلى 100 لمدى فائدة الفيديو وملاءمته وجودته للفئة المستهدفة. لا تمنح درجة مرتفعة لمجرد أن العنوان مناسب. confidence بين 0 و1. عند أي شك في السلامة اجعل safe=false وأضف سبباً.`;
 
     const analysis = await fetch(
@@ -489,9 +493,11 @@ Deno.serve(async (req) => {
       }
     }
 
-    if (!metadataFlagged && categoryEligible && candidate.licenseApproved === true &&
-        metadataDecision?.safe === true && metadataDecision.categoryMatch === true &&
-        metadataDecision.confidence >= 0.75 && Deno.env.get("GEMINI_API_KEY")) {
+    // Metadata classification is advisory only. Never quarantine or publish
+    // a video solely because its title/description contains a keyword or because
+    // a text-only classifier misunderstood an educational/religious context.
+    // Publication requires actual video+audio inspection and verified reuse rights.
+    if (categoryEligible && candidate.licenseApproved === true && Deno.env.get("GEMINI_API_KEY")) {
       try {
         const decision = await geminiVideoCheck(candidate.url, candidate.title, candidate.description, candidate.category);
         moderationProvider = metadataDecision.provider + " + Gemini full-video inspection";
@@ -509,7 +515,7 @@ Deno.serve(async (req) => {
     } else if (!metadataDecision && !metadataFlagged) {
       moderationResult = { ...moderationResult, reason:"all_free_metadata_ai_providers_unavailable",
         details:"تعذرت أدوات التصنيف المجانية أو لم تضبط مفاتيحها؛ يستمر البحث وتبقى النتيجة قيد المراجعة." };
-    } else if (!Deno.env.get("GEMINI_API_KEY") && metadataDecision?.safe) {
+    } else if (!Deno.env.get("GEMINI_API_KEY")) {
       moderationResult = { ...moderationResult, decision:"review", reason:"full_video_inspection_unavailable",
         details:"اجتاز العنوان والوصف الفحص الأولي، لكن فحص الفيديو الكامل غير متاح؛ لم يتم النشر التلقائي." };
     } else if (!candidate.licenseApproved) {
