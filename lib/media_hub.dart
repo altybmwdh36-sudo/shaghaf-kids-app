@@ -433,6 +433,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
     ];
 
     if (combined.isNotEmpty) {
+      // Keep the merged cloud-discovered inventory on this device too.
+      // If Supabase or discovery providers go offline on a later launch,
+      // _showCachedFeedIfAvailable can still show these previously fetched items.
+      await _savePublishedFeedCache(combined);
       try {
         await prefs.setString(cacheKey, jsonEncode({
           'savedAt': DateTime.now().millisecondsSinceEpoch,
