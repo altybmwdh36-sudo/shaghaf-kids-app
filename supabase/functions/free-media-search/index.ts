@@ -172,7 +172,7 @@ async function youSearchVideos(originalQuery: string, translatedQuery: string): 
       });
       continue;
     }
-    if (asVideo(pageUrl) && /\.(mp4|m4v|webm|ogv)(?:$|\?)/i.test(pageUrl)) {
+    if (asVideo(pageUrl) && /\.(mp4|m4v|webm)(?:$|\?)/i.test(pageUrl)) {
       videos.push({
         title,
         description,
@@ -438,7 +438,7 @@ async function wikimedia(q: string): Promise<Video[]> {
     const mime = String(info?.mime ?? "").toLowerCase();
     const videoUrl = clean(info?.url, 1000);
     if (!title || !videoUrl.startsWith("https://") || !mime.startsWith("video/") ||
-        !/\.(mp4|webm|ogv)(?:$|\?)/i.test(videoUrl) || unsafe(title)) return [];
+        !/\.(mp4|webm)(?:$|\?)/i.test(videoUrl) || unsafe(title)) return [];
     return [{
       title, description: "ملف فيديو من Wikimedia Commons؛ تحقق من صفحة الملف لمعرفة الترخيص وشروط الاستخدام.",
       category: "مواد تعليمية مفتوحة", thumbnail: clean(info?.thumburl, 1000),
@@ -610,7 +610,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const peerTubeStream = item.source === "PeerTube";
         const youtubeWatchUrl = youtubeIdFromUrl(url).length > 0;
         if (!url.startsWith("https://") || (!peerTubeStream && !youtubeWatchUrl &&
-            !/\.(mp4|m4v|webm|ogv|m3u8)(?:$|\?)/i.test(url))) continue;
+            !/\.(mp4|m4v|webm|m3u8)(?:$|\?)/i.test(url))) continue;
         if (unsafe(item.title + " " + item.description)) continue;
         if (seen.has(url)) continue;
         seen.add(url);
