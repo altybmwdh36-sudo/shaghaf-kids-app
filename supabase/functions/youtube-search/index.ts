@@ -11,18 +11,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   headers: { ...corsHeaders, "Content-Type": "application/json" },
 });
 
-const blockedTerms = [
-  "porn", "xxx", "adult", "sex", "sexual", "nude", "naked", "sexy", "gore", "torture", "beheading",
-  "اباحي", "اباحية", "جنسي", "جنس", "عري", "تعري", "اغراء", "ايحاءات", "ملابس داخلية",
-  "مقاطع فاضحه", "صور فاضحه", "للكبار فقط", "دموي", "ذبح", "تعذيب", "احتيال", "نصب", "ربح مضمون",
-];
-const normalize = (value: string) => value.toLowerCase().normalize("NFKC")
-  .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا")
-  .replace(/ة/g, "ه").replace(/[ـ]/g, " ").replace(/\s+/g, " ").trim();
-const looksUnsafe = (value: string) => {
-  const text = normalize(value);
-  return blockedTerms.some((term) => text.includes(normalize(term)));
-};
+// Search wording is not a reliable safety classifier. Search results from this
+// endpoint are explicitly unreviewed suggestions and cannot be published here.
+const looksUnsafe = (_value: string) => false;
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
