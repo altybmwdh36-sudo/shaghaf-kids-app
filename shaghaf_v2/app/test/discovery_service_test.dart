@@ -37,13 +37,21 @@ void main() {
     );
   });
 
-  test('rejects MP4 because the selected Commons path is WebM-only', () {\n    expect(\n      () => DiscoveredVideo.fromJson({...valid, 'mime_type': 'video/mp4'}),\n      throwsFormatException,\n    );\n  });\n\n  test('ignores thumbnails outside the expected media host', () {
+  test('rejects MP4 because the selected Commons path is WebM-only', () {
+    expect(
+      () => DiscoveredVideo.fromJson({...valid, 'mime_type': 'video/mp4'}),
+      throwsFormatException,
+    );
+  });
+
+  test('ignores thumbnails outside the expected media host', () {
     final video = DiscoveredVideo.fromJson({
       ...valid,
       'thumbnail_url': 'https://example.com/tracker.jpg',
     });
     expect(video.thumbnailUrl, isNull);
   });
+
   test('rejects a non-Commons landing page', () {
     expect(
       () => DiscoveredVideo.fromJson({
@@ -60,5 +68,4 @@ void main() {
       throwsFormatException,
     );
   });
-
 }
