@@ -5,10 +5,12 @@ on:
     branches: [shaghaf-v2-foundation]
     paths:
       - "shaghaf_v2/app/**"
+      - "shaghaf_v2/supabase/functions/**"
       - ".github/workflows/shaghaf-v2-checks.yml"
   pull_request:
     paths:
       - "shaghaf_v2/app/**"
+      - "shaghaf_v2/supabase/functions/**"
       - ".github/workflows/shaghaf-v2-checks.yml"
   workflow_dispatch:
 
