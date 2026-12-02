@@ -29,13 +29,9 @@ class DiscoveredVideo {
 
   factory DiscoveredVideo.fromJson(Map<String, dynamic> json) {
     final playable = Uri.tryParse(json['playable_url'] as String? ?? '');
-    final landing = Uri.tryParse(json['landing_page_url'] as String? ?? '');
     if (playable == null || playable.scheme != 'https' ||
         playable.host.isEmpty || playable.port != 443 ||
         playable.userInfo.isNotEmpty ||
-        landing == null || landing.scheme != 'https' ||
-        landing.host.isEmpty || landing.port != 443 ||
-        landing.userInfo.isNotEmpty ||
         !(json['mime_type'] as String? ?? '').toLowerCase().startsWith('video/')) {
       throw const FormatException('Invalid playable media descriptor');
     }
@@ -52,7 +48,7 @@ class DiscoveredVideo {
       mimeType: json['mime_type'] as String,
       provider: json['provider'] as String? ?? '',
       license: json['license'] as String? ?? '',
-      landingPageUrl: landing.toString(),
+      landingPageUrl: json['landing_page_url'] as String? ?? '',
       description: json['description'] as String? ?? '',
       attribution: json['attribution'] as String? ?? '',
       thumbnailUrl: safeThumbnail,
@@ -75,8 +71,8 @@ class ShaghafDiscoveryService {
 
   Future<List<DiscoveredVideo>> search(String query) async {
     final trimmed = query.trim();
-    if (trimmed.length < 2) {
-      throw ArgumentError('اكتب كلمتين على الأقل للبحث.');
+    if (trimmed.isEmpty) {
+      throw ArgumentError('اكتب موضوع البحث.');
     }
     final uri = Uri.tryParse(_endpoint);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty || _anonKey.isEmpty) {
