@@ -5,7 +5,7 @@ This mode deliberately bypasses the candidate queue, content moderation, and adm
 ## Still enforced
 - HTTPS and the expected Wikimedia upload host.
 - Direct media response rather than a landing-page URL.
-- Supported MIME types only: MP4 and WebM.
+- Supported MIME type for this source: WebM only.
 - A bounded file size and network timeout.
 - A recognized reuse license and attribution metadata.
 
