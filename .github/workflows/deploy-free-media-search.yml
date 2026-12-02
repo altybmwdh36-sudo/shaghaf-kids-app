@@ -131,7 +131,7 @@ jobs:
           jq -e '.sourcesChecked | length == 7' response.json >/dev/null
           jq -e '.sourceDiagnostics | length == 7' response.json >/dev/null
           jq -e '.diagnosticMode == true and .reviewed == false and .moderationApplied == false' response.json >/dev/null
-          jq -e '.cache == "shared-30-minute-cache" and .usage.dailyLimit == 120' response.json >/dev/null
+          jq -e '.cache == "shared-5-minute-cache" and .usage.dailyLimit == 120' response.json >/dev/null
           # Every result must use HTTPS and a direct format supported by its named provider.
           jq -e 'all(.items[];
             (.videoUrl | test("^https://")) and
