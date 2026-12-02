@@ -6,7 +6,7 @@ This directory is the V2 implementation. The legacy app, default branch, old Sup
 - Arabic-first Flutter interface with live search and an in-app Android video player.
 - A new Edge Function named `shaghaf-discover-v2` searches Wikimedia Commons.
 - Content moderation, candidate queues, and administrator approval are bypassed temporarily to isolate discovery and playback.
-- Technical checks remain: HTTPS, direct media host, supported MP4/WebM MIME, byte-range support, bounded size, and reuse-license metadata.
+- Technical checks remain: HTTPS, direct media host, WebM MIME, byte-range support, bounded size, and reuse-license metadata.
 - The experimental path is for private testing only and is not a public child-safe release.
 
 ## Deploy the test endpoint
