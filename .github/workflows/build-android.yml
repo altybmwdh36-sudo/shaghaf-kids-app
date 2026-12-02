@@ -5,6 +5,16 @@ concurrency:
   cancel-in-progress: false
 
 on:
+  workflow_dispatch:
+    inputs:
+      diagnostic_mode:
+        description: 'Build isolated owner diagnostic APK (bypass relevance matching only; safety checks remain active)'
+        required: true
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+        default: 'false'
   push:
     branches: [main, feature/gemini-video-moderation, repair/flutter-app-structure, restore/main-compatible, repair/shaghaf-release-2026]
   pull_request:
@@ -131,9 +141,11 @@ jobs:
       - name: Build APK
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: flutter build apk --release --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+        env:
+          SHAGHAF_DIAGNOSTIC_MODE: ${{ github.event.inputs.diagnostic_mode || 'false' }}
+        run: flutter build apk --release --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" --dart-define=SHAGHAF_DIAGNOSTIC_MODE="$SHAGHAF_DIAGNOSTIC_MODE"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: shaghaf-release-apk
+          name: ${{ github.event.inputs.diagnostic_mode == 'true' && 'shaghaf-owner-diagnostic-apk' || 'shaghaf-release-apk' }}
           path: build/app/outputs/flutter-apk/app-release.apk
