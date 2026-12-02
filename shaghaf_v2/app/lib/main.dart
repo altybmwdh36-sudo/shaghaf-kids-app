@@ -145,7 +145,7 @@ class _ShaghafHomePageState extends State<ShaghafHomePage> {
             ],
             if (!_loading && _videos.isEmpty && _error == null) ...[
               const SizedBox(height: 20),
-              const _MessageCard(
+              _MessageCard(
                 icon: Icons.ondemand_video_outlined,
                 text: _hasSearched
                     ? 'لم يعثر المصدر على فيديو مباشر مطابق لهذا البحث. جرّب موضوعاً آخر.'
