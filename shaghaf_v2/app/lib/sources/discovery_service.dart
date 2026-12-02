@@ -74,9 +74,9 @@ class ShaghafDiscoveryService {
     if (trimmed.isEmpty) throw ArgumentError('اكتب موضوع البحث.');
 
     final sources = await Future.wait<List<DiscoveredVideo>>([
-      _searchCommons(trimmed),
-      _searchInternetArchive(trimmed),
-      _searchNasa(trimmed),
+      _trySource(() => _searchCommons(trimmed)),
+      _trySource(() => _searchInternetArchive(trimmed)),
+      _trySource(() => _searchNasa(trimmed)),
     ]);
     final results = <DiscoveredVideo>[];
     final seen = <String>{};
@@ -86,6 +86,12 @@ class ShaghafDiscoveryService {
       }
     }
     return results;
+  }
+
+  Future<List<DiscoveredVideo>> _trySource(
+    Future<List<DiscoveredVideo>> Function() search,
+  ) async {
+    try { return await search(); } on Object { return const []; }
   }
 
   Future<List<DiscoveredVideo>> _searchCommons(String query) async {
@@ -98,7 +104,9 @@ class ShaghafDiscoveryService {
     final data = await _getJson(uri);
     final pages = (data['query']?['pages'] as List?) ?? const [];
     return pages.whereType<Map<String, dynamic>>().map((page) {
-      final info = ((page['imageinfo'] as List?)?.firstOrNull as Map?) ?? const {};
+      final imageInfo = (page['imageinfo'] as List?) ?? const [];
+      final info = imageInfo.isNotEmpty && imageInfo.first is Map
+          ? imageInfo.first as Map : const {};
       final meta = (info['extmetadata'] as Map?) ?? const {};
       String metaValue(String key) {
         final value = meta[key];
@@ -172,7 +180,7 @@ class ShaghafDiscoveryService {
       final nasaId = record['nasa_id']?.toString() ?? '';
       if (nasaId.isEmpty) return null;
       final manifest = await _getJson(Uri.https('images-api.nasa.gov', '/asset/$nasaId'));
-      final urls = manifest.values.whereType<String>();
+      final urls = manifest.values.whereType<String>().toList();
       for (final url in urls) {
         final mime = _mimeFor(url);
         if (mime == null) continue;
