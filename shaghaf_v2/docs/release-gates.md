@@ -4,7 +4,7 @@
 - Flutter analyze and unit/widget tests pass.
 - Deno type-check passes for the new Edge Function.
 - Search returns actual source items with separate landing and direct-media URLs.
-- Server confirms HTTPS, expected host, MP4/WebM MIME, byte-range support, bounded size and reuse-license metadata.
+- Server confirms HTTPS, expected host, WebM MIME, byte-range support, bounded size and reuse-license metadata.
 - At least one real result is tested on the target Android device; normal playback and seeking are verified.
 - Build artifact, if produced, is tied to the exact tested commit and V2 backend configuration.
 
