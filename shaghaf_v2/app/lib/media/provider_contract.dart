@@ -1,5 +1,3 @@
-import 'playable_media.dart';
-
 /// Provider adapters normalize discovery results without claiming that they
 /// are playable. Only a server-side probe can promote a candidate to playable.
 class MediaCandidate {
@@ -23,17 +21,13 @@ class MediaCandidate {
   final Uri? directMediaUrl;
   final String? declaredMimeType;
 
-  bool get hasRightsMetadata =>
-      licenseId.trim().isNotEmpty && attribution.trim().isNotEmpty;
-
   bool get hasPotentialDirectMedia =>
       directMediaUrl != null &&
       directMediaUrl!.scheme == 'https' &&
       directMediaUrl!.host.isNotEmpty &&
       directMediaUrl!.userInfo.isEmpty &&
       declaredMimeType != null &&
-      PlayableMedia.supportedMimeTypes
-          .contains(declaredMimeType!.toLowerCase().split(';').first.trim());
+      declaredMimeType!.toLowerCase().split(';').first.trim().startsWith('video/');
 }
 
 class ProviderSearchRequest {
