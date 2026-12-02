@@ -3,7 +3,7 @@ import 'package:shaghaf_app/media/provider_contract.dart';
 
 void main() {
   test('candidate requires license and attribution metadata', () {
-    const candidate = MediaCandidate(
+    final candidate = MediaCandidate(
       providerId: 'provider-a',
       sourceItemId: 'item-1',
       title: 'Educational clip',
@@ -19,7 +19,7 @@ void main() {
   });
 
   test('landing page alone is not treated as direct playable media', () {
-    const candidate = MediaCandidate(
+    final candidate = MediaCandidate(
       providerId: 'provider-a',
       sourceItemId: 'item-2',
       title: 'Watch page',
