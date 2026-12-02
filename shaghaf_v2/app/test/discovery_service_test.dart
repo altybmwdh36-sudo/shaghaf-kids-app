@@ -37,11 +37,9 @@ void main() {
     );
   });
 
-  test('rejects MP4 because the selected Commons path is WebM-only', () {
-    expect(
-      () => DiscoveredVideo.fromJson({...valid, 'mime_type': 'video/mp4'}),
-      throwsFormatException,
-    );
+  test('accepts MP4 video MIME without a WebM-only restriction', () {
+    final video = DiscoveredVideo.fromJson({...valid, 'mime_type': 'video/mp4'});
+    expect(video.mimeType, 'video/mp4');
   });
 
   test('ignores thumbnails outside the expected media host', () {
