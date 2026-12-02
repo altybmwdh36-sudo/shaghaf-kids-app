@@ -103,7 +103,13 @@ class ShaghafDiscoveryService {
     });
     final data = await _getJson(uri);
     final pages = (data['query']?['pages'] as List?) ?? const [];
-    return pages.whereType<Map<String, dynamic>>().map((page) {
+    final videoPages = pages.whereType<Map<String, dynamic>>().where((page) {
+      final imageInfo = (page['imageinfo'] as List?) ?? const [];
+      if (imageInfo.isEmpty || imageInfo.first is! Map) return false;
+      final info = imageInfo.first as Map;
+      return (info['mime']?.toString() ?? '').toLowerCase().startsWith('video/');
+    });
+    return videoPages.map((page) {
       final imageInfo = (page['imageinfo'] as List?) ?? const [];
       final info = imageInfo.isNotEmpty && imageInfo.first is Map
           ? imageInfo.first as Map : const {};
@@ -131,7 +137,7 @@ class ShaghafDiscoveryService {
   Future<List<DiscoveredVideo>> _searchInternetArchive(String query) async {
     final uri = Uri.https('archive.org', '/advancedsearch.php', {
       'q': '($query) AND mediatype:movies',
-      'fl[]': 'identifier,title,description',
+      'fl': 'identifier,title,description',
       'rows': '8', 'page': '1', 'output': 'json',
     });
     final data = await _getJson(uri);
@@ -226,7 +232,6 @@ class ShaghafDiscoveryService {
     final clean = path.toLowerCase().split('?').first;
     if (clean.endsWith('.mp4') || clean.endsWith('.m4v')) return 'video/mp4';
     if (clean.endsWith('.webm')) return 'video/webm';
-    if (clean.endsWith('.ogv') || clean.endsWith('.ogg')) return 'video/ogg';
     return null;
   }
 
