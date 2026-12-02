@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:video_player/video_player.dart';
+
+import 'sources/discovery_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,10 +28,7 @@ class ShaghafApp extends StatelessWidget {
       ],
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: teal,
-          brightness: Brightness.light,
-        ),
+        colorScheme: ColorScheme.fromSeed(seedColor: teal),
         scaffoldBackgroundColor: const Color(0xFFF5F7FA),
         appBarTheme: const AppBarTheme(
           backgroundColor: navy,
@@ -41,8 +41,45 @@ class ShaghafApp extends StatelessWidget {
   }
 }
 
-class ShaghafHomePage extends StatelessWidget {
+class ShaghafHomePage extends StatefulWidget {
   const ShaghafHomePage({super.key});
+
+  @override
+  State<ShaghafHomePage> createState() => _ShaghafHomePageState();
+}
+
+class _ShaghafHomePageState extends State<ShaghafHomePage> {
+  final _queryController = TextEditingController();
+  final _discovery = ShaghafDiscoveryService();
+  List<DiscoveredVideo> _videos = const [];
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _queryController.dispose();
+    _discovery.close();
+    super.dispose();
+  }
+
+  Future<void> _search() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _videos = const [];
+    });
+    try {
+      final found = await _discovery.search(_queryController.text);
+      if (!mounted) return;
+      setState(() => _videos = found);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.toString().replaceFirst('StateError: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,56 +91,81 @@ class ShaghafHomePage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text('✦ شَغَف ✦'),
-              Text(
-                'نتعلّم، نكتشف، ونبدع',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
-              ),
+              Text('نتعلّم، نكتشف، ونبدع',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal)),
             ],
           ),
         ),
         body: ListView(
-          padding: const EdgeInsets.all(20),
-          children: const [
-            Text(
-              'أهلاً بك في شغف',
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text('أهلاً بك في شغف',
+                style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            const Text('بحث مباشر عن فيديوهات من مصدر ويكيميديا كومنز.',
+                style: TextStyle(color: Color(0xFF52606D))),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF4DB),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'وضع اختبار مؤقت: المراجعة والاعتماد معطّلان. هذا المسار للتجربة الداخلية فقط، ولا يمثل النشر العام الآمن للأطفال.',
+                style: TextStyle(height: 1.45),
+              ),
             ),
-            SizedBox(height: 8),
-            Text(
-              'مساحة آمنة للمعرفة والمشاهدة والإبداع.',
-              style: TextStyle(fontSize: 16, color: Color(0xFF52606D)),
+            const SizedBox(height: 18),
+            TextField(
+              controller: _queryController,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _search(),
+              decoration: InputDecoration(
+                hintText: 'ابحث عن فيديو تعليمي أو علمي...',
+                prefixIcon: const Icon(Icons.search),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+              ),
             ),
-            SizedBox(height: 24),
-            _SafetyNotice(),
-            SizedBox(height: 24),
-            Text(
-              'اكتشف وشاهد',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: _loading ? null : _search,
+              icon: _loading
+                  ? const SizedBox(
+                      width: 18, height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.travel_explore),
+              label: Text(_loading ? 'جارٍ البحث...' : 'ابحث عن فيديوهات'),
             ),
-            SizedBox(height: 12),
-            _EmptyApprovedFeed(),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              _MessageCard(icon: Icons.error_outline, text: _error!, isError: true),
+            ],
+            if (!_loading && _videos.isEmpty && _error == null) ...[
+              const SizedBox(height: 20),
+              const _MessageCard(
+                icon: Icons.ondemand_video_outlined,
+                text: 'اكتب موضوعاً واضغط «ابحث عن فيديوهات» لبدء الاختبار.',
+              ),
+            ],
+            if (_videos.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Text('نتائج البحث: ${_videos.length}',
+                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              for (final video in _videos)
+                _VideoResultCard(video: video),
+            ],
           ],
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: 0,
           destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: 'الرئيسية',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.favorite_border),
-              label: 'المفضلة',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.history),
-              label: 'السجل',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              label: 'الإعدادات',
-            ),
+            NavigationDestination(icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home), label: 'الرئيسية'),
+            NavigationDestination(icon: Icon(Icons.favorite_border), label: 'المفضلة'),
+            NavigationDestination(icon: Icon(Icons.history), label: 'السجل'),
+            NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'الإعدادات'),
           ],
         ),
       ),
@@ -111,62 +173,158 @@ class ShaghafHomePage extends StatelessWidget {
   }
 }
 
-class _SafetyNotice extends StatelessWidget {
-  const _SafetyNotice();
+class _MessageCard extends StatelessWidget {
+  const _MessageCard({required this.icon, required this.text, this.isError = false});
+  final IconData icon;
+  final String text;
+  final bool isError;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE6F4F1),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.verified_user_outlined, color: Color(0xFF0F766E)),
-          SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'لا يظهر أي فيديو في شغف قبل اجتياز فحوصات السلامة وموافقة الإدارة.',
-              style: TextStyle(height: 1.5),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: isError ? Colors.red.shade200 : const Color(0xFFE4E7EB)),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: isError ? Colors.red : const Color(0xFF627D98)),
+            const SizedBox(width: 12),
+            Expanded(child: Text(text, style: const TextStyle(height: 1.45))),
+          ],
+        ),
+      );
 }
 
-class _EmptyApprovedFeed extends StatelessWidget {
-  const _EmptyApprovedFeed();
+class _VideoResultCard extends StatelessWidget {
+  const _VideoResultCard({required this.video});
+  final DiscoveredVideo video;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE4E7EB)),
-      ),
-      child: const Column(
-        children: [
-          Icon(Icons.ondemand_video_outlined, size: 42, color: Color(0xFF627D98)),
-          SizedBox(height: 12),
-          Text(
-            'سيظهر هنا المحتوى المعتمد',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-          ),
-          SizedBox(height: 6),
-          Text(
-            'نعرض المحتوى بعد التحقق من المصدر ومراجعته واعتماده.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF627D98), height: 1.5),
-          ),
-        ],
-      ),
-    );
+  Widget build(BuildContext context) => Card(
+        margin: const EdgeInsets.only(bottom: 14),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (video.thumbnailUrl != null && video.thumbnailUrl!.isNotEmpty)
+              Image.network(video.thumbnailUrl!, height: 170, fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox(
+                    height: 90,
+                    child: Icon(Icons.video_library_outlined, size: 42))),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(video.title,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  if (video.description.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(video.description, maxLines: 3, overflow: TextOverflow.ellipsis),
+                  ],
+                  const SizedBox(height: 8),
+                  Text('المصدر: ويكيميديا كومنز • ${video.mimeType}',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF627D98))),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => _VideoPlayerPage(video: video),
+                      )),
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('تشغيل الفيديو'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _VideoPlayerPage extends StatefulWidget {
+  const _VideoPlayerPage({required this.video});
+  final DiscoveredVideo video;
+
+  @override
+  State<_VideoPlayerPage> createState() => _VideoPlayerPageState();
+}
+
+class _VideoPlayerPageState extends State<_VideoPlayerPage> {
+  late final VideoPlayerController _controller;
+  Object? _initializationError;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.video.playableUrl));
+    _controller.initialize().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((Object error) {
+      if (mounted) setState(() => _initializationError = error);
+    });
   }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(title: const Text('مشغل شغف التجريبي')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(widget.video.title,
+                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 14),
+              AspectRatio(
+                aspectRatio: _controller.value.isInitialized
+                    ? _controller.value.aspectRatio
+                    : 16 / 9,
+                child: Container(
+                  color: Colors.black,
+                  child: _initializationError != null
+                      ? const Center(
+                          child: Text('تعذّر تشغيل هذا الملف على الجهاز.',
+                              style: TextStyle(color: Colors.white)))
+                      : _controller.value.isInitialized
+                          ? Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                VideoPlayer(_controller),
+                                IconButton.filled(
+                                  onPressed: () => setState(() {
+                                    _controller.value.isPlaying
+                                        ? _controller.pause()
+                                        : _controller.play();
+                                  }),
+                                  icon: Icon(_controller.value.isPlaying
+                                      ? Icons.pause : Icons.play_arrow),
+                                ),
+                              ],
+                            )
+                          : const Center(child: CircularProgressIndicator()),
+                ),
+              ),
+              if (_initializationError != null) ...[
+                const SizedBox(height: 12),
+                Text('تفاصيل الاختبار: $_initializationError'),
+              ],
+              const SizedBox(height: 12),
+              Text('الترخيص: ${widget.video.license}'),
+              if (widget.video.attribution.isNotEmpty)
+                Text('نسبة العمل: ${widget.video.attribution}'),
+            ],
+          ),
+        ),
+      );
 }
