@@ -20,13 +20,13 @@ void main() {
     expect(video.playableUrl, startsWith('https://upload.wikimedia.org/'));
   });
 
-  test('rejects a landing page as a playable URL', () {
+  test('accepts direct video from any HTTPS host', () {
     expect(
       () => DiscoveredVideo.fromJson({
         ...valid,
         'playable_url': 'https://commons.wikimedia.org/wiki/File:Example.webm',
       }),
-      throwsFormatException,
+      returnsNormally,
     );
   });
 
@@ -42,21 +42,21 @@ void main() {
     expect(video.mimeType, 'video/mp4');
   });
 
-  test('ignores thumbnails outside the expected media host', () {
+  test('accepts HTTPS thumbnails from any host', () {
     final video = DiscoveredVideo.fromJson({
       ...valid,
       'thumbnail_url': 'https://example.com/tracker.jpg',
     });
-    expect(video.thumbnailUrl, isNull);
+    expect(video.thumbnailUrl, 'https://example.com/tracker.jpg');
   });
 
-  test('rejects a non-Commons landing page', () {
+  test('accepts a landing page from another HTTPS provider', () {
     expect(
       () => DiscoveredVideo.fromJson({
         ...valid,
         'landing_page_url': 'https://example.org/watch/123',
       }),
-      throwsFormatException,
+      returnsNormally,
     );
   });
 
