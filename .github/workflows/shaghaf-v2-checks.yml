@@ -35,6 +35,13 @@ jobs:
       - run: flutter analyze --fatal-infos
       - run: flutter test --reporter expanded
       - run: flutter build apk --debug
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shaghaf-v2-release-apk
+          path: shaghaf_v2/app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
 
   edge-function-check:
     runs-on: ubuntu-latest
