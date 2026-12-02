@@ -44,4 +44,21 @@ void main() {
     });
     expect(video.thumbnailUrl, isNull);
   });
+  test('rejects a non-Commons landing page', () {
+    expect(
+      () => DiscoveredVideo.fromJson({
+        ...valid,
+        'landing_page_url': 'https://example.org/watch/123',
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('rejects a result without reuse-license metadata', () {
+    expect(
+      () => DiscoveredVideo.fromJson({...valid, 'license': ''}),
+      throwsFormatException,
+    );
+  });
+
 }
