@@ -30,6 +30,16 @@ jobs:
           channel: stable
           cache: true
       - run: flutter --version
+      - run: flutter create --platforms=android --project-name shaghaf_app .
       - run: flutter pub get
       - run: flutter analyze --fatal-infos
       - run: flutter test --reporter expanded
+
+  edge-function-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check shaghaf_v2/supabase/functions/shaghaf-discover-v2/index.ts
