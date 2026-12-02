@@ -11,7 +11,7 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" },
   });
-const allowedMime = new Set(["video/mp4", "video/webm"]);
+const allowedMime = new Set(["video/webm"]);
 const maxBytes = 700 * 1024 * 1024;
 const allowedLicense = /^(CC0(?: 1\.0)?|CC BY(?:-SA)?(?: [1-4]\.\d)?|Public domain|PD)/i;
 
@@ -87,11 +87,16 @@ async function inspectDirectMedia(
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  let body: Record<string, unknown>;
+  const contentLength = Number(request.headers.get("content-length") || "0");
+  if (contentLength > 4096) return json({ error: "request_too_large" }, 413);
+  let body: unknown;
   try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
-
-  const query = text(body.query, 120);
-  const requestedLimit = Number(body.limit);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ error: "invalid_request_body" }, 400);
+  }
+  const input = body as Record<string, unknown>;
+  const query = text(input.query, 120);
+  const requestedLimit = Number(input.limit);
   const limit = Number.isFinite(requestedLimit)
     ? Math.max(1, Math.min(10, Math.floor(requestedLimit))) : 8;
   if (query.length < 2) return json({ error: "query_too_short" }, 400);
@@ -113,15 +118,17 @@ Deno.serve(async (request: Request) => {
     if (!response.ok) return json({ error: "source_unavailable", source_status: response.status }, 502);
     const payload = await response.json();
     const pages = Array.isArray(payload?.query?.pages) ? payload.query.pages : [];
-    // Inspect a bounded batch concurrently so slow media hosts do not cause
-    // a long serial wait when several search hits are unusable.
-    const checkedItems = await Promise.all(
-      pages.slice(0, Math.min(limit * 2, 20)).map(async (page: any) => {
+    const candidates = pages.slice(0, Math.min(limit * 2, 20));
+    const checkedItems: Array<Record<string, unknown> | null> = [];
+    // Keep provider traffic bounded: four direct-file probes at a time.
+    for (let offset = 0; offset < candidates.length; offset += 4) {
+      const batch = candidates.slice(offset, offset + 4);
+      const checkedBatch = await Promise.all(batch.map(async (page: any) => {
         const info = page?.imageinfo?.[0];
         const meta = info?.extmetadata ?? {};
         const sourceMime = text(info?.mime, 80).toLowerCase();
         const declaredBytes = Number(info?.size);
-        if (!info?.url || !sourceMime.startsWith("video/") ||
+        if (!info?.url || sourceMime !== "video/webm" ||
             !isAllowedLicense(meta) || !Number.isFinite(declaredBytes)) return null;
         const checked = await inspectDirectMedia(text(info.url, 2000), declaredBytes);
         if (!checked) return null;
@@ -138,8 +145,10 @@ Deno.serve(async (request: Request) => {
           attribution: metaText(meta, "Artist", 500).replace(/<[^>]*>/g, " "),
           thumbnail_url: text(info.thumburl, 2000),
         };
-      }),
-    );
+      }));
+      checkedItems.push(...checkedBatch);
+      if (checkedItems.filter((item) => item !== null).length >= limit) break;
+    }
     const results = checkedItems.filter((item) => item !== null).slice(0, limit);
     return json({
       mode: "experimental_unmoderated",
