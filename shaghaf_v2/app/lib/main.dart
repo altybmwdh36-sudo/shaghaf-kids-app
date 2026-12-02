@@ -50,8 +50,16 @@ class ShaghafHomePage extends StatelessWidget {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('✦ شَغَف ✦'),
-          subtitle: const Text('نتعلّم، نكتشف، ونبدع'),
+          title: const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('✦ شَغَف ✦'),
+              Text(
+                'نتعلّم، نكتشف، ونبدع',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
+              ),
+            ],
+          ),
         ),
         body: ListView(
           padding: const EdgeInsets.all(20),
