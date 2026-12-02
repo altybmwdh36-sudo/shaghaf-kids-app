@@ -107,7 +107,8 @@ class ShaghafDiscoveryService {
       final imageInfo = (page['imageinfo'] as List?) ?? const [];
       if (imageInfo.isEmpty || imageInfo.first is! Map) return false;
       final info = imageInfo.first as Map;
-      return (info['mime']?.toString() ?? '').toLowerCase().startsWith('video/');
+      // The native Android player path is tested for MP4/WebM only.
+      return _mimeFor(info['url']?.toString() ?? '') != null;
     });
     return videoPages.map((page) {
       final imageInfo = (page['imageinfo'] as List?) ?? const [];
@@ -126,7 +127,7 @@ class ShaghafDiscoveryService {
         'description': metaValue('ImageDescription'),
         'playable_url': info['url'] ?? '',
         'landing_page_url': info['descriptionurl'] ?? '',
-        'mime_type': info['mime'] ?? '',
+        'mime_type': _mimeFor(info['url']?.toString() ?? '') ?? '',
         'license': metaValue('LicenseShortName'),
         'attribution': metaValue('Artist'),
         'thumbnail_url': info['thumburl'],
@@ -137,7 +138,7 @@ class ShaghafDiscoveryService {
   Future<List<DiscoveredVideo>> _searchInternetArchive(String query) async {
     final uri = Uri.https('archive.org', '/advancedsearch.php', {
       'q': '($query) AND mediatype:movies',
-      'fl': 'identifier,title,description',
+      'fl[]': ['identifier', 'title', 'description'],
       'rows': '8', 'page': '1', 'output': 'json',
     });
     final data = await _getJson(uri);
