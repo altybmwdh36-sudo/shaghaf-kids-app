@@ -36,7 +36,7 @@ class DiscoveredVideo {
         landing == null || landing.scheme != 'https' ||
         landing.host != 'commons.wikimedia.org' || landing.port != 443 ||
         landing.userInfo.isNotEmpty ||
-        (json['mime_type'] != 'video/mp4' && json['mime_type'] != 'video/webm') ||
+        json['mime_type'] != 'video/webm' ||
         (json['license'] as String? ?? '').trim().isEmpty) {
       throw const FormatException('Invalid playable media descriptor');
     }
