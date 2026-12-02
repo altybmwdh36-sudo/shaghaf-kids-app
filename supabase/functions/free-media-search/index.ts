@@ -203,7 +203,7 @@ async function readSearchCache(hash: string): Promise<any | null> {
     return Array.isArray(rows) && rows.length ? rows[0]?.response_json ?? null : null;
   } catch { return null; }
 }
-async function writeSearchCache(hash: string, query: string, payload: unknown, ttlMs = 30 * 60 * 1000): Promise<void> {
+async function writeSearchCache(hash: string, query: string, payload: unknown, ttlMs = 5 * 60 * 1000): Promise<void> {
   const base = Deno.env.get("SUPABASE_URL");
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!base || !key) return;
@@ -535,7 +535,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       moderationApplied: false,
       delivery: "direct-live",
       persistenceDisabled: true,
-      cache: "shared-30-minute-cache",
+      cache: "shared-5-minute-cache",
       cached: false,
       usage: { requestsToday: usage.requests_today, dailyLimit: 120 },
       safetyNotice: "نتائج مباشرة مقترحة؛ لم تخضع لمراجعة بشرية أو فحص كامل للصورة والصوت. استمر تطبيق فلترة البيانات الوصفية وروابط التشغيل.",
