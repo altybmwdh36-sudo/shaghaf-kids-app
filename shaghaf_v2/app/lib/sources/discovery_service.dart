@@ -36,8 +36,7 @@ class DiscoveredVideo {
         landing == null || landing.scheme != 'https' ||
         landing.host != 'commons.wikimedia.org' || landing.port != 443 ||
         landing.userInfo.isNotEmpty ||
-        json['mime_type'] != 'video/webm' ||
-        (json['license'] as String? ?? '').trim().isEmpty) {
+        json['mime_type'] != 'video/webm') {
       throw const FormatException('Invalid playable media descriptor');
     }
     final thumbnail = Uri.tryParse(json['thumbnail_url'] as String? ?? '');
