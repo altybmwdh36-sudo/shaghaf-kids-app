@@ -6,10 +6,10 @@ This isolated Flutter client currently runs the temporary playback-first test fl
 - Arabic-first search interface.
 - Calls only the new `shaghaf-discover-v2` Edge Function.
 - Displays normalized Wikimedia Commons results.
-- Plays direct WebM media through Android `video_player`.
+- Plays direct video media through Android `video_player`.
 - Includes a seek bar so byte-range playback can be exercised.
 - Moderation, review queues and administrator approval are bypassed in this private test mode.
-- Client checks the canonical media host, landing-page host, MIME and license metadata.
+- No provider host allowlist, WebM-only MIME list, or license gate is applied. The player still requires HTTPS video media.
 
 ## Configure
 Pass the separate V2 function URL and its public anon JWT key as Dart defines:
