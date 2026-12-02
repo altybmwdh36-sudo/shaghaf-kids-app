@@ -34,6 +34,7 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --fatal-infos
       - run: flutter test --reporter expanded
+      - run: flutter build apk --debug
 
   edge-function-check:
     runs-on: ubuntu-latest
