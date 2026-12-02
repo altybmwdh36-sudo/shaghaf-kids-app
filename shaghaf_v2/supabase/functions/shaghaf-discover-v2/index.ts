@@ -113,33 +113,34 @@ Deno.serve(async (request: Request) => {
     if (!response.ok) return json({ error: "source_unavailable", source_status: response.status }, 502);
     const payload = await response.json();
     const pages = Array.isArray(payload?.query?.pages) ? payload.query.pages : [];
-    const results = [];
-
-    for (const page of pages) {
-      if (results.length >= limit) break;
-      const info = page?.imageinfo?.[0];
-      const meta = info?.extmetadata ?? {};
-      const sourceMime = text(info?.mime, 80).toLowerCase();
-      const declaredBytes = Number(info?.size);
-      if (!info?.url || !sourceMime.startsWith("video/") ||
-          !isAllowedLicense(meta) || !Number.isFinite(declaredBytes)) continue;
-      const checked = await inspectDirectMedia(text(info.url, 2000), declaredBytes);
-      if (!checked) continue;
-
-      results.push({
-        id: `commons:${page.pageid}`,
-        provider: "wikimedia_commons",
-        title: text(page.title, 300).replace(/^File:/, ""),
-        description: metaText(meta, "ImageDescription", 1000).replace(/<[^>]*>/g, " "),
-        landing_page_url: text(info.descriptionurl, 2000),
-        playable_url: checked.url,
-        mime_type: checked.mime,
-        size_bytes: checked.bytes,
-        license: licenseFrom(meta),
-        attribution: metaText(meta, "Artist", 500).replace(/<[^>]*>/g, " "),
-        thumbnail_url: text(info.thumburl, 2000),
-      });
-    }
+    // Inspect a bounded batch concurrently so slow media hosts do not cause
+    // a long serial wait when several search hits are unusable.
+    const checkedItems = await Promise.all(
+      pages.slice(0, Math.min(limit * 2, 20)).map(async (page: any) => {
+        const info = page?.imageinfo?.[0];
+        const meta = info?.extmetadata ?? {};
+        const sourceMime = text(info?.mime, 80).toLowerCase();
+        const declaredBytes = Number(info?.size);
+        if (!info?.url || !sourceMime.startsWith("video/") ||
+            !isAllowedLicense(meta) || !Number.isFinite(declaredBytes)) return null;
+        const checked = await inspectDirectMedia(text(info.url, 2000), declaredBytes);
+        if (!checked) return null;
+        return {
+          id: `commons:${page.pageid}`,
+          provider: "wikimedia_commons",
+          title: text(page.title, 300).replace(/^File:/, ""),
+          description: metaText(meta, "ImageDescription", 1000).replace(/<[^>]*>/g, " "),
+          landing_page_url: text(info.descriptionurl, 2000),
+          playable_url: checked.url,
+          mime_type: checked.mime,
+          size_bytes: checked.bytes,
+          license: licenseFrom(meta),
+          attribution: metaText(meta, "Artist", 500).replace(/<[^>]*>/g, " "),
+          thumbnail_url: text(info.thumburl, 2000),
+        };
+      }),
+    );
+    const results = checkedItems.filter((item) => item !== null).slice(0, limit);
     return json({
       mode: "experimental_unmoderated",
       provider: "wikimedia_commons",
