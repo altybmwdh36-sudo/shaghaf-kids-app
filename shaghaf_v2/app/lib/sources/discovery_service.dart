@@ -73,11 +73,14 @@ class ShaghafDiscoveryService {
     final trimmed = query.trim();
     if (trimmed.isEmpty) throw ArgumentError('اكتب موضوع البحث.');
 
-    final sources = await Future.wait<List<DiscoveredVideo>>([
-      _trySource(() => _searchCommons(trimmed)),
-      _trySource(() => _searchInternetArchive(trimmed)),
-      _trySource(() => _searchNasa(trimmed)),
-    ]);
+    final queries = _queryVariants(trimmed);
+    final searches = <Future<List<DiscoveredVideo>>>[];
+    for (final query in queries) {
+      searches.add(_trySource(() => _searchCommons(query)));
+      searches.add(_trySource(() => _searchInternetArchive(query)));
+      searches.add(_trySource(() => _searchNasa(query)));
+    }
+    final sources = await Future.wait(searches);
     final results = <DiscoveredVideo>[];
     final seen = <String>{};
     for (final sourceResults in sources) {
@@ -86,6 +89,36 @@ class ShaghafDiscoveryService {
       }
     }
     return results;
+  }
+
+  List<String> _queryVariants(String query) {
+    final normalized = query.toLowerCase().replaceAll(RegExp(r'\\s+'), ' ').trim();
+    final variants = <String>[query];
+    void add(String value) {
+      if (!variants.contains(value)) variants.add(value);
+    }
+
+    if (normalized.contains('جدول الضرب')) {
+      add('multiplication table');
+      add('times tables');
+      add('multiplication lesson');
+      add('math educational video');
+    } else if (normalized.contains('تعليمي') ||
+        normalized.contains('تعليم') ||
+        normalized.contains('درس')) {
+      add('educational video');
+      add('tutorial lesson');
+      add('learning lesson');
+    }
+    if (normalized.contains('الفضاء')) {
+      add('space science');
+      add('solar system');
+    }
+    if (normalized.contains('علوم') || normalized.contains('علم')) {
+      add('science lesson');
+      add('educational science video');
+    }
+    return variants;
   }
 
   Future<List<DiscoveredVideo>> _trySource(
