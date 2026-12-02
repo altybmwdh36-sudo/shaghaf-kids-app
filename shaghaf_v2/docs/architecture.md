@@ -8,7 +8,7 @@ The temporary path bypasses the moderation queue, content classification, and ad
 ## Technical checks still required
 - Query and result limits, timeouts, and provider isolation.
 - HTTPS URLs on the expected media host.
-- A direct MP4/WebM response rather than a landing page.
+- A direct WebM response rather than a landing page.
 - Bounded media size and source reuse-license metadata.
 - Real Android playback testing; server MIME validation alone does not prove codec compatibility.
 
