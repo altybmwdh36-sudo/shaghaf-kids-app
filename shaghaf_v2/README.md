@@ -5,8 +5,8 @@ This directory is the V2 implementation. The legacy app, default branch, old Sup
 ## Current experimental mode
 - Arabic-first Flutter interface with live search and an in-app Android video player.
 - A new Edge Function named `shaghaf-discover-v2` searches Wikimedia Commons.
-- Content moderation, candidate queues, and administrator approval are bypassed temporarily to isolate discovery and playback.
-- Content filters, license gates, review queues, and administrator approval are removed from this private test path. Basic HTTPS and direct-media transport checks remain.
+- Content filtering, license gates, review queues, and administrator approval are disabled in the internal test path.
+- Provider host allowlists, WebM-only restrictions, byte-range probes, and file-size rejection are removed. The player still needs a usable HTTPS video URL.
 - The experimental path is for private testing only and is not a public child-safe release.
 
 ## Deploy the test endpoint
@@ -31,8 +31,8 @@ The client needs the V2 function URL and that V2 project's public anon JWT key a
 ## Not yet complete
 - The Edge Function has not been deployed or tested against a live provider.
 - No Android build or device playback test has been completed.
-- Wikimedia Commons may return no matching files, and Android codec support still needs real-device verification.
-- Restore and test content moderation and administrator approval before any public release.
+- Current source integration is Wikimedia Commons only; Android codec support still needs real-device verification.
+- This internal test path is not suitable for public release.
 
 ## Structure
 - `app/`: Flutter client and player.
