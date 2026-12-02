@@ -36,6 +36,12 @@ class DiscoveredVideo {
         (json['mime_type'] != 'video/mp4' && json['mime_type'] != 'video/webm')) {
       throw const FormatException('Invalid playable media descriptor');
     }
+    final thumbnail = Uri.tryParse(json['thumbnail_url'] as String? ?? '');
+    final safeThumbnail = thumbnail != null &&
+        thumbnail.scheme == 'https' &&
+        thumbnail.host == 'upload.wikimedia.org'
+        ? thumbnail.toString()
+        : null;
     return DiscoveredVideo(
       id: json['id'] as String? ?? '',
       title: json['title'] as String? ?? 'فيديو بدون عنوان',
