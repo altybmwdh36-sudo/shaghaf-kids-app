@@ -31,18 +31,18 @@ class DiscoveredVideo {
     final playable = Uri.tryParse(json['playable_url'] as String? ?? '');
     final landing = Uri.tryParse(json['landing_page_url'] as String? ?? '');
     if (playable == null || playable.scheme != 'https' ||
-        playable.host != 'upload.wikimedia.org' || playable.port != 443 ||
+        playable.host.isEmpty || playable.port != 443 ||
         playable.userInfo.isNotEmpty ||
         landing == null || landing.scheme != 'https' ||
-        landing.host != 'commons.wikimedia.org' || landing.port != 443 ||
+        landing.host.isEmpty || landing.port != 443 ||
         landing.userInfo.isNotEmpty ||
-        json['mime_type'] != 'video/webm') {
+        !(json['mime_type'] as String? ?? '').toLowerCase().startsWith('video/')) {
       throw const FormatException('Invalid playable media descriptor');
     }
     final thumbnail = Uri.tryParse(json['thumbnail_url'] as String? ?? '');
     final safeThumbnail = thumbnail != null &&
         thumbnail.scheme == 'https' &&
-        thumbnail.host == 'upload.wikimedia.org'
+        thumbnail.host.isNotEmpty
         ? thumbnail.toString()
         : null;
     return DiscoveredVideo(
