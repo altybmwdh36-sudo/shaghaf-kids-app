@@ -48,6 +48,7 @@ class _ShaghafHomePageState extends State<ShaghafHomePage> {
   final _discovery = ShaghafDiscoveryService();
   List<DiscoveredVideo> _videos = const [];
   bool _loading = false;
+  bool _hasSearched = false;
   String? _error;
 
   @override
@@ -72,7 +73,7 @@ class _ShaghafHomePageState extends State<ShaghafHomePage> {
       if (!mounted) return;
       setState(() => _error = error.toString().replaceFirst('StateError: ', ''));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() {\n        _loading = false;\n        _hasSearched = true;\n      });
     }
   }
 
@@ -140,7 +141,7 @@ class _ShaghafHomePageState extends State<ShaghafHomePage> {
               const SizedBox(height: 20),
               const _MessageCard(
                 icon: Icons.ondemand_video_outlined,
-                text: 'اكتب موضوعاً واضغط «ابحث عن فيديوهات» لبدء الاختبار.',
+                text: _hasSearched\n                    ? 'لم يعثر المصدر على فيديو مباشر مطابق لهذا البحث. جرّب موضوعاً آخر.'\n                    : 'اكتب موضوعاً واضغط «ابحث عن فيديوهات» لبدء الاختبار.',
               ),
             ],
             if (_videos.isNotEmpty) ...[
