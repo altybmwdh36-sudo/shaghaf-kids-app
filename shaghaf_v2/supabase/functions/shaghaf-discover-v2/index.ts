@@ -1,6 +1,6 @@
 // Shaghaf V2 experimental discovery endpoint.
-// Moderation and administrator approval are intentionally bypassed here.
-// Transport, supported-format, and reuse-rights checks remain enabled.
+// No content moderation, category filtering, license gate, or administrator approval is used.
+// Only direct HTTPS media transport and a playable video format are checked.
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -32,10 +32,6 @@ function licenseFrom(meta: Record<string, unknown>): string {
     metaText(meta, "UsageTerms", 160),
     metaText(meta, "LicenseUrl", 300),
   ].filter(Boolean).join(" — ");
-}
-function isAllowedLicense(meta: Record<string, unknown>): boolean {
-  return allowedLicense.test(metaText(meta, "LicenseShortName", 120)) ||
-    /public domain/i.test(metaText(meta, "UsageTerms", 160));
 }
 async function inspectDirectMedia(
   rawUrl: string,
@@ -129,7 +125,7 @@ Deno.serve(async (request: Request) => {
         const sourceMime = text(info?.mime, 80).toLowerCase();
         const declaredBytes = Number(info?.size);
         if (!info?.url || sourceMime !== "video/webm" ||
-            !isAllowedLicense(meta) || !Number.isFinite(declaredBytes)) return null;
+            !Number.isFinite(declaredBytes)) return null;
         const checked = await inspectDirectMedia(text(info.url, 2000), declaredBytes);
         if (!checked) return null;
         return {
@@ -155,7 +151,7 @@ Deno.serve(async (request: Request) => {
       provider: "wikimedia_commons",
       count: results.length,
       results,
-      notice: "Moderation and administrator approval are temporarily disabled; technical and rights checks remain active.",
+      notice: "Content moderation, license-based filtering, and administrator approval are disabled. Direct HTTPS and playable-format checks remain active.",
     });
   } catch {
     return json({ error: "discovery_failed" }, 502);
