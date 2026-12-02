@@ -32,7 +32,6 @@ function licenseFrom(meta: Record<string, unknown>): string {
 }
 async function inspectDirectMedia(
   rawUrl: string,
-  declaredBytes: number,
 ): Promise<{ url: string; mime: string; bytes: number } | null> {
   let parsed: URL;
   try { parsed = new URL(rawUrl); } catch { return null; }
@@ -120,9 +119,8 @@ Deno.serve(async (request: Request) => {
         const meta = info?.extmetadata ?? {};
         const sourceMime = text(info?.mime, 80).toLowerCase();
         const declaredBytes = Number(info?.size);
-        if (!info?.url || !sourceMime.startsWith("video/") ||
-            !Number.isFinite(declaredBytes)) return null;
-        const checked = await inspectDirectMedia(text(info.url, 2000), declaredBytes);
+        if (!info?.url || !sourceMime.startsWith("video/")) return null;
+        const checked = await inspectDirectMedia(text(info.url, 2000));
         if (!checked) return null;
         return {
           id: `commons:${page.pageid}`,
