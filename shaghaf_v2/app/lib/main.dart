@@ -269,6 +269,16 @@ class _VideoPlayerPageState extends State<_VideoPlayerPage> {
     });
   }
 
+  Future<void> _togglePlayback() async {
+    if (!_controller.value.isInitialized) return;
+    if (_controller.value.isPlaying) {
+      await _controller.pause();
+    } else {
+      await _controller.play();
+    }
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -302,11 +312,7 @@ class _VideoPlayerPageState extends State<_VideoPlayerPage> {
                               children: [
                                 VideoPlayer(_controller),
                                 IconButton.filled(
-                                  onPressed: () => setState(() {
-                                    _controller.value.isPlaying
-                                        ? _controller.pause()
-                                        : _controller.play();
-                                  }),
+                                  onPressed: _togglePlayback,
                                   icon: Icon(_controller.value.isPlaying
                                       ? Icons.pause : Icons.play_arrow),
                                 ),
@@ -315,6 +321,10 @@ class _VideoPlayerPageState extends State<_VideoPlayerPage> {
                           : const Center(child: CircularProgressIndicator()),
                 ),
               ),
+              if (_controller.value.isInitialized) ...[
+                const SizedBox(height: 8),
+                VideoProgressIndicator(_controller, allowScrubbing: true),
+              ],
               if (_initializationError != null) ...[
                 const SizedBox(height: 12),
                 Text('تفاصيل الاختبار: $_initializationError'),
