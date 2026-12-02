@@ -60,6 +60,18 @@ const requestJson = async (url: string, timeoutMs = 12000) => {
 const asVideo = (value: unknown): value is string => typeof value === "string" && value.startsWith("https://");
 const safeVideoText = (title: string, description: string) => title.length > 0 && !unsafe(title + " " + description);
 
+// Reject unrelated provider hits (for example, coffee videos in a science feed).
+// Match meaningful query terms against title and description while keeping
+// provider search broad enough to work with public catalog metadata.
+const relevantToQuery = (video: Video, query: string): boolean => {
+  const terms = [...new Set(normalize(providerQuery(query))
+    .split(" ")
+    .filter((term) => term.length >= 4 && !["with", "from", "this", "that", "about", "video", "videos"].includes(term)))];
+  if (!terms.length) return true;
+  const haystack = " " + normalize(video.title + " " + video.description + " " + video.category) + " ";
+  return terms.some((term) => haystack.includes(" " + term + " "));
+};
+
 async function peerTube(q: string): Promise<Video[]> {
   const instances = ["https://framatube.org", "https://tilvids.com", "https://peertube.tv"];
   const terms = [...new Set([q, q.split(/\s+/)[0] ?? "education"].filter((v) => v.length >= 2))];
@@ -426,7 +438,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       request.headers.get("x-forwarded-for")?.split(",")[0] ??
       request.headers.get("x-real-ip") ?? "unknown").trim().slice(0, 100);
     const clientHash = await queryHash(clientIp + "|" + (serviceKey ?? "shaghaf-search"));
-    const hash = await queryHash("shaghaf-free-search-v4|" + normalize(q));
+    const hash = await queryHash("shaghaf-free-search-v5|" + normalize(q));
     const usage = await beginSearchUsage(clientHash, hash);
     if (!usage.allowed) {
       return json({
@@ -446,7 +458,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return json({
         ...cached,
         cached: true,
-        cache: "shared-30-minute-cache",
+        cache: "shared-5-minute-cache",
         usage: { requestsToday: usage.requests_today, dailyLimit: 120 },
       });
     }
@@ -507,6 +519,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const extensionAllowed = allowedExtensions[item.source]?.test(parsed.pathname) ?? false;
         if (!hostAllowed || !extensionAllowed) continue;
         if (unsafe(item.title + " " + item.description)) continue;
+        if (!relevantToQuery(item, q)) continue;
         if (seen.has(url)) continue;
         seen.add(url);
         items.push(item);
@@ -529,9 +542,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
     };
     await finishSearchUsage(usage.request_id, sourceDiagnostics, payload.items.length, false, "completed");
     if (payload.items.length > 0) {
-      await writeSearchCache(hash, q, payload, 30 * 60 * 1000);
+      await writeSearchCache(hash, q, payload, 5 * 60 * 1000);
     } else {
-      await writeSearchCache(hash, q, payload, 60 * 1000);
+      await writeSearchCache(hash, q, payload, 30 * 1000);
     }
     return json(payload);
   } catch (error) {
