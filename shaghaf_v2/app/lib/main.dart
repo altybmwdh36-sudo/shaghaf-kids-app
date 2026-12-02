@@ -104,7 +104,7 @@ class _ShaghafHomePageState extends State<ShaghafHomePage> {
             const Text('أهلاً بك في شغف',
                 style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            const Text('بحث مباشر عن فيديوهات من مصدر ويكيميديا كومنز.',
+            const Text('بحث مباشر عن فيديوهات من ثلاثة مصادر مجانية: ويكيميديا، أرشيف الإنترنت، وناسا.',
                 style: TextStyle(color: Color(0xFF52606D))),
             const SizedBox(height: 16),
             Container(
@@ -229,7 +229,7 @@ class _VideoResultCard extends StatelessWidget {
                     Text(video.description, maxLines: 3, overflow: TextOverflow.ellipsis),
                   ],
                   const SizedBox(height: 8),
-                  Text('المصدر: ويكيميديا كومنز • ${video.mimeType}',
+                  Text('المصدر: ${video.provider} • ${video.mimeType}',
                       style: const TextStyle(fontSize: 12, color: Color(0xFF627D98))),
                   const SizedBox(height: 10),
                   SizedBox(
