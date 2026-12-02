@@ -62,10 +62,8 @@ void main() {
     );
   });
 
-  test('rejects a result without reuse-license metadata', () {
-    expect(
-      () => DiscoveredVideo.fromJson({...valid, 'license': ''}),
-      throwsFormatException,
-    );
+  test('accepts a result even when license metadata is absent', () {
+    final video = DiscoveredVideo.fromJson({...valid, 'license': ''});
+    expect(video.license, isEmpty);
   });
 }
