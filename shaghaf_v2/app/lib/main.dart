@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import 'media/playable_media.dart';
 import 'sources/discovery_service.dart';
 
 void main() {
@@ -73,7 +74,12 @@ class _ShaghafHomePageState extends State<ShaghafHomePage> {
       if (!mounted) return;
       setState(() => _error = error.toString().replaceFirst('StateError: ', ''));
     } finally {
-      if (mounted) setState(() {\n        _loading = false;\n        _hasSearched = true;\n      });
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _hasSearched = true;
+        });
+      }
     }
   }
 
@@ -141,7 +147,9 @@ class _ShaghafHomePageState extends State<ShaghafHomePage> {
               const SizedBox(height: 20),
               const _MessageCard(
                 icon: Icons.ondemand_video_outlined,
-                text: _hasSearched\n                    ? 'لم يعثر المصدر على فيديو مباشر مطابق لهذا البحث. جرّب موضوعاً آخر.'\n                    : 'اكتب موضوعاً واضغط «ابحث عن فيديوهات» لبدء الاختبار.',
+                text: _hasSearched
+                    ? 'لم يعثر المصدر على فيديو مباشر مطابق لهذا البحث. جرّب موضوعاً آخر.'
+                    : 'اكتب موضوعاً واضغط «ابحث عن فيديوهات» لبدء الاختبار.',
               ),
             ],
             if (_videos.isNotEmpty) ...[
@@ -257,7 +265,13 @@ class _VideoPlayerPageState extends State<_VideoPlayerPage> {
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.video.playableUrl));
+    final media = PlayableMedia.fromJson({
+      'id': widget.video.id,
+      'title': widget.video.title,
+      'playable_url': widget.video.playableUrl,
+      'mime_type': widget.video.mimeType,
+    });
+    _controller = VideoPlayerController.networkUrl(media.url);
     _controller.initialize().then((_) {
       if (mounted) setState(() {});
     }).catchError((Object error) {
