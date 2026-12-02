@@ -49,32 +49,34 @@ async function inspectDirectMedia(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 9000);
   try {
-    let response = await fetch(parsed, {
-      method: "HEAD", redirect: "follow", signal: controller.signal,
-      headers: { "User-Agent": "ShaghafV2/2.0 (media playback validation)" },
+    // Require an actual byte-range response. This is a stronger playback
+    // signal than trusting the source's MIME metadata or a successful HEAD.
+    const response = await fetch(parsed, {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: {
+        "Range": "bytes=0-0",
+        "User-Agent": "ShaghafV2/2.0 (media playback validation)",
+      },
     });
-    if (!response.ok || !response.headers.get("content-type")) {
-      response = await fetch(parsed, {
-        method: "GET", redirect: "follow", signal: controller.signal,
-        headers: {
-          "Range": "bytes=0-0",
-          "User-Agent": "ShaghafV2/2.0 (media playback validation)",
-        },
-      });
-      await response.body?.cancel();
-    }
     const finalUrl = new URL(response.url || parsed.href);
-    const mime = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const mime = (response.headers.get("content-type") || "")
+      .split(";")[0].trim().toLowerCase();
     const contentRange = response.headers.get("content-range") || "";
-    const rangeMatch = contentRange.match(/\/(\d+)$/);
-    const headerBytes = Number(response.headers.get("content-length"));
-    const bytes = rangeMatch ? Number(rangeMatch[1]) :
-      (Number.isFinite(headerBytes) && headerBytes > 1 ? headerBytes : declaredBytes);
-    if (!response.ok || finalUrl.protocol !== "https:" ||
+    const rangeMatch = contentRange.match(/^bytes 0-0\/(\d+)$/i);
+    const actualBytes = rangeMatch ? Number(rangeMatch[1]) : 0;
+    await response.body?.cancel();
+
+    if (response.status !== 206 ||
+        finalUrl.protocol !== "https:" ||
         finalUrl.hostname !== "upload.wikimedia.org" ||
-        !allowedMime.has(mime) || !Number.isFinite(bytes) ||
-        bytes <= 0 || bytes > maxBytes) return null;
-    return { url: finalUrl.href, mime, bytes };
+        !allowedMime.has(mime) ||
+        !Number.isFinite(actualBytes) ||
+        actualBytes <= 0 || actualBytes > maxBytes ||
+        actualBytes !== declaredBytes) return null;
+
+    return { url: finalUrl.href, mime, bytes: actualBytes };
   } catch {
     return null;
   } finally {
