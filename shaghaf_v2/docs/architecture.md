@@ -1,22 +1,19 @@
 # Shaghaf V2 architecture
 
-## Current temporary test request path
-Flutter search UI -> `shaghaf-discover-v2` Edge Function -> Wikimedia Commons public API -> direct video URL metadata -> Android `video_player`.
+## Current mobile request path
+Flutter search UI -> parallel public API calls -> Wikimedia Commons + Internet Archive + NASA Image and Video Library -> normalized video results -> Android `video_player`.
 
-## Disabled during this test
-- Content classification and category filtering.
-- License and attribution requirements as acceptance conditions.
-- Human review, administrator approval, and pending/approved/rejected states.
-- Provider-host allowlists, WebM-only restrictions, byte-range probes, and server-side file-size rejection.
+The three providers are called independently. A provider error is isolated and does not discard results from the other providers. The mobile search path does not depend on Supabase or a private API key.
 
-## Remaining operational requirements
-- The endpoint must be configured and deployed in a separate V2 Supabase project.
-- The app needs its V2 function URL and public anon key at build time.
-- Only video media results are returned because this is a video playback test.
-- The player still requires a usable HTTPS media URL and a codec supported by the Android device.
+## Test-mode behavior
+- Content classification and category filtering are disabled.
+- License and attribution metadata are not acceptance gates.
+- Human review and administrator approval are not part of this test path.
+- Provider host allowlists and WebM-only restrictions are absent.
+- Only direct video media is passed to the player; actual codec support depends on Android.
 
-## Scope
-This is an internal engineering test, not a public child-safe release. The current discovery adapter searches Wikimedia Commons only; additional providers have not yet been integrated.
+## Scope and limitations
+This is an internal engineering test, not a public child-safe feed. Provider availability, API rate limits, file availability, and Android codec support can affect results and playback.
 
 ## Isolation
 The V2 branch does not modify the legacy app, default branch, legacy Supabase project, or release 22.
