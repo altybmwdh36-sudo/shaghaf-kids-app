@@ -186,7 +186,16 @@ class ShaghafDiscoveryService {
       final nasaId = record['nasa_id']?.toString() ?? '';
       if (nasaId.isEmpty) return null;
       final manifest = await _getJson(Uri.https('images-api.nasa.gov', '/asset/$nasaId'));
-      final urls = manifest.values.whereType<String>().toList();
+      // NASA returns asset renditions inside collection.items[].href,
+      // not as top-level string values.
+      final assetCollection = manifest['collection'];
+      final assetItems = assetCollection is Map
+          ? (assetCollection['items'] as List? ?? const [])
+          : const [];
+      final urls = assetItems.whereType<Map>()
+          .map((asset) => asset['href']?.toString() ?? '')
+          .where((url) => url.isNotEmpty)
+          .toList();
       for (final url in urls) {
         final mime = _mimeFor(url);
         if (mime == null) continue;
