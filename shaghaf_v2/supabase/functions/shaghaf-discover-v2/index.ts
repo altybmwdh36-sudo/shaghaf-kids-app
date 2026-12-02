@@ -71,7 +71,7 @@ Deno.serve(async (request: Request) => {
         attribution: metaText(meta, "Artist", 500).replace(/<[^>]*>/g, " "),
         thumbnail_url: text(info.thumburl, 2000),
       };
-    }).filter((item: any) => item.playable_url);
+    }).filter((item: any) => item.playable_url && item.mime_type.startsWith('video/'));
     return json({
       mode: "experimental_unfiltered",
       provider: "wikimedia_commons",
