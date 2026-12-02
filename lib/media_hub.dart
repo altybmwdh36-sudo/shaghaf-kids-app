@@ -239,7 +239,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> with WidgetsBin
           'apikey': shaghafSupabaseAnonKey,
           'Authorization': 'Bearer $shaghafSupabaseAnonKey',
         },
-        body: jsonEncode(<String, dynamic>{'q': term, 'diagnostic': true}),
+        body: jsonEncode(<String, dynamic>{'q': term, 'diagnostic': shaghafDiagnosticMode}),
       ).timeout(const Duration(seconds: 35));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw Exception('HTTP ${response.statusCode}: ${response.body}');
@@ -699,12 +699,14 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
           return;
         }
         setState(() { controller = next; loading = false; });
-      } catch (_) {
+      } catch (playbackError) {
+        debugPrint('Shaghaf playback initialization failed: ${playbackError.runtimeType}: $playbackError');
         await next.dispose();
         if (mounted) {
+          final detail = playbackError.toString().replaceAll(RegExp(r'\\s+'), ' ').trim();
           setState(() {
             loading = false;
-            error = 'تعذّر تحميل الفيديو. تحقق من اتصال الإنترنت وحاول مجدداً.';
+            error = 'تعذّر تشغيل هذا المصدر (${playbackError.runtimeType}). $detail';
           });
         }
       }
