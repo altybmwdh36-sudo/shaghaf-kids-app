@@ -11,8 +11,6 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" },
   });
-const allowedMime = new Set(["video/webm"]);
-const maxBytes = 700 * 1024 * 1024;
 
 function text(value: unknown, max = 500): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -39,7 +37,7 @@ async function inspectDirectMedia(
   let parsed: URL;
   try { parsed = new URL(rawUrl); } catch { return null; }
   if (parsed.protocol !== "https:" || parsed.hostname !== "upload.wikimedia.org" ||
-      parsed.username || parsed.password || declaredBytes <= 0 || declaredBytes > maxBytes) return null;
+      parsed.username || parsed.password) return null;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 9000);
@@ -66,10 +64,9 @@ async function inspectDirectMedia(
     if (response.status !== 206 ||
         finalUrl.protocol !== "https:" ||
         finalUrl.hostname !== "upload.wikimedia.org" ||
-        !allowedMime.has(mime) ||
-        !Number.isFinite(actualBytes) ||
-        actualBytes <= 0 || actualBytes > maxBytes ||
-        actualBytes !== declaredBytes) return null;
+        !(mime.startsWith("video/") || mime === "application/vnd.apple.mpegurl" ||
+          mime === "application/x-mpegurl") ||
+        !Number.isFinite(actualBytes) || actualBytes <= 0) return null;
 
     return { url: finalUrl.href, mime, bytes: actualBytes };
   } catch {
@@ -123,7 +120,7 @@ Deno.serve(async (request: Request) => {
         const meta = info?.extmetadata ?? {};
         const sourceMime = text(info?.mime, 80).toLowerCase();
         const declaredBytes = Number(info?.size);
-        if (!info?.url || sourceMime !== "video/webm" ||
+        if (!info?.url || !sourceMime.startsWith("video/") ||
             !Number.isFinite(declaredBytes)) return null;
         const checked = await inspectDirectMedia(text(info.url, 2000), declaredBytes);
         if (!checked) return null;
@@ -150,7 +147,7 @@ Deno.serve(async (request: Request) => {
       provider: "wikimedia_commons",
       count: results.length,
       results,
-      notice: "Content moderation, license-based filtering, and administrator approval are disabled. Direct HTTPS and playable-format checks remain active.",
+      notice: "Content moderation, content filtering, license-based filtering, and administrator approval are disabled. Only HTTPS direct-media transport validation remains active.",
     });
   } catch {
     return json({ error: "discovery_failed" }, 502);
