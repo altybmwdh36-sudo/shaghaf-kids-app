@@ -13,7 +13,7 @@ const json = (body: unknown, status = 200) =>
   });
 const allowedMime = new Set(["video/mp4", "video/webm"]);
 const maxBytes = 700 * 1024 * 1024;
-const allowedLicense = /^(CC0|CC BY(?:-SA)?(?: 1\.[0-9])?|Public domain|PD)/i;
+const allowedLicense = /^(CC0(?: 1\.0)?|CC BY(?:-SA)?(?: [1-4]\.\d)?|Public domain|PD)/i;
 
 function text(value: unknown, max = 500): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
