@@ -110,8 +110,9 @@ revoke all on public.shaghaf_admins, public.media_candidates,
 grant select on public.published_media to anon, authenticated;
 grant select on public.shaghaf_admins, public.media_candidates,
   public.moderation_events to authenticated;
-grant insert, update, delete on public.media_candidates,
-  public.published_media to authenticated;
+-- Published rows are created only by the approval function; do not grant
+-- direct client writes, even to admins, which could bypass the review gate.
+grant insert, update, delete on public.media_candidates to authenticated;
 grant insert on public.moderation_events to authenticated;
 
 create or replace function public.approve_media_candidate(
@@ -133,8 +134,8 @@ begin
     raise exception 'administrator_required' using errcode = '42501';
   end if;
 
-  if p_mime_type not in ('video/mp4', 'application/vnd.apple.mpegurl',
-                         'application/x-mpegURL', 'video/webm') then
+  if lower(p_mime_type) not in ('video/mp4', 'application/vnd.apple.mpegurl',
+                                'application/x-mpegurl', 'video/webm') then
     raise exception 'unsupported_media_type' using errcode = '22023';
   end if;
 
@@ -149,7 +150,9 @@ begin
 
   if v_candidate.validation_status <> 'valid'
      or v_candidate.moderation_status <> 'pending'
-     or v_candidate.direct_media_url is null then
+     or v_candidate.direct_media_url is null
+     or v_candidate.direct_media_url = v_candidate.landing_page_url
+     or nullif(trim(v_candidate.license_name), '') is null then
     raise exception 'candidate_not_ready_for_approval' using errcode = '22023';
   end if;
 
@@ -159,7 +162,7 @@ begin
   ) values (
     v_candidate.id, v_candidate.title, v_candidate.description,
     v_candidate.provider, v_candidate.landing_page_url,
-    v_candidate.direct_media_url, p_mime_type,
+    v_candidate.direct_media_url, lower(p_mime_type),
     v_candidate.license_name, v_candidate.attribution
   ) returning id into v_published_id;
 
