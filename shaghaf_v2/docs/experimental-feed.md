@@ -1,18 +1,18 @@
 # Experimental feed (temporary)
 
-This test path intentionally removes content filtering and administrator workflow so search and playback can be tested independently.
+The Flutter app searches three free public sources directly and in parallel: Wikimedia Commons, Internet Archive, and NASA Image and Video Library.
 
-## Disabled
+## Disabled in this test path
 - Automated content classification and category filtering.
 - License or attribution requirements as result-acceptance gates.
 - Human review and administrator approval.
 - Pending, approved, and rejected publication states.
-- Wikimedia host allowlists, WebM-only restrictions, byte-range probes, and file-size rejection.
+- Provider host allowlists and WebM-only restrictions.
 
-## Remaining playback requirements
-- Search returns video media entries, not image entries.
-- The app expects a usable HTTPS media URL and video MIME metadata.
-- Actual playback depends on source availability and Android codec support.
+## Search and playback behavior
+- Each provider is queried independently; a provider failure does not cancel the other results.
+- The app accepts direct HTTPS video media with MP4/WebM formats exposed by the source.
+- Playback depends on source availability and Android codec support.
 
 ## Scope
-This is an internal engineering test only, not a public child-safe feed. Current source integration is Wikimedia Commons only; other providers are not yet connected.
+This is an internal engineering test only, not a public child-safe feed. Additional public sources can be integrated later through the same normalized provider contract.
