@@ -83,10 +83,9 @@ create policy "admins can read admin roster"
 on public.shaghaf_admins for select to authenticated
 using (public.is_shaghaf_admin());
 
-create policy "admins manage candidates"
-on public.media_candidates for all to authenticated
-using (public.is_shaghaf_admin())
-with check (public.is_shaghaf_admin());
+create policy "admins read candidates"
+on public.media_candidates for select to authenticated
+using (public.is_shaghaf_admin());
 
 create policy "public reads active approved media"
 on public.published_media for select to anon, authenticated
