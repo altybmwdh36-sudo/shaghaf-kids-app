@@ -30,7 +30,8 @@ jobs:
             code="$(curl --silent --show-error --output /tmp/shaghaf-health.txt --write-out '%{http_code}' \
               --connect-timeout 10 --max-time 25 \
               -H "apikey: $SUPABASE_ANON_KEY" \
-              "https://xdkrvwjkaazaybppxtzc.supabase.co/rest/v1/")" || code="000"
+              -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+              "https://xdkrvwjkaazaybppxtzc.supabase.co/rest/v1/videos?select=id&limit=1")" || code="000"
             if [ "$code" = "200" ]; then
               echo "Supabase REST gateway responded successfully."
               exit 0
