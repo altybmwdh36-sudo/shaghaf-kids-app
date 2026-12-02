@@ -33,9 +33,9 @@ void main() {
 
   test('search request bounds result count and language', () {
     const valid = ProviderSearchRequest(query: 'science', limit: 20);
-    expect(valid.validate, returnsNormally);
+    expect(() => valid.validate(), returnsNormally);
 
     const invalid = ProviderSearchRequest(query: 'science', limit: 500);
-    expect(invalid.validate, throwsFormatException);
+    expect(() => invalid.validate(), throwsFormatException);
   });
 }
