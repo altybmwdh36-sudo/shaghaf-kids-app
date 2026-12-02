@@ -4,7 +4,7 @@
 
 The current test adapter searches Wikimedia Commons and returns normalized direct-media descriptors. Content moderation, the human review queue and administrator approval are deliberately bypassed until discovery and playback are proven.
 
-The endpoint still performs technical and rights checks: HTTPS, expected media host, direct media response, MP4/WebM MIME, HTTP byte-range support, bounded file size, and item-level reuse-license metadata. These checks are not content moderation.
+The endpoint still performs technical and rights checks: HTTPS, expected media host, direct media response, WebM MIME, HTTP byte-range support, bounded file size, and item-level reuse-license metadata. These checks are not content moderation.
 
 ## Media descriptor requirements
 
