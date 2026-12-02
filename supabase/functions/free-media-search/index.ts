@@ -463,7 +463,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
       });
     }
 
-    const diagnosticMode = true;
+    // Diagnostic builds may bypass relevance matching to isolate discovery gates.
+    // Safety term checks, provider allowlists, HTTPS and direct-media format checks remain mandatory.
+    const diagnosticMode = body?.diagnostic === true;
     const searchQuery = providerQuery(q);
     const sourceNames = ["Internet Archive", "Wikimedia Commons", "NASA", "Library of Congress", "PeerTube", "Pexels", "Pixabay"];
     const providers = await Promise.allSettled([
@@ -519,7 +521,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const extensionAllowed = allowedExtensions[item.source]?.test(parsed.pathname) ?? false;
         if (!hostAllowed || !extensionAllowed) continue;
         if (unsafe(item.title + " " + item.description)) continue;
-        if (!relevantToQuery(item, q)) continue;
+        if (!diagnosticMode && !relevantToQuery(item, q)) continue;
         if (seen.has(url)) continue;
         seen.add(url);
         items.push(item);
