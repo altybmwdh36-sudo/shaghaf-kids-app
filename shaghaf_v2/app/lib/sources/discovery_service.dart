@@ -46,7 +46,7 @@ class DiscoveredVideo {
       landingPageUrl: landing.toString(),
       description: json['description'] as String? ?? '',
       attribution: json['attribution'] as String? ?? '',
-      thumbnailUrl: json['thumbnail_url'] as String?,
+      thumbnailUrl: safeThumbnail,
     );
   }
 }
