@@ -1,29 +1,32 @@
-# Shaghaf V2 app foundation
+# Shaghaf V2 Flutter client
 
-This directory contains the isolated Flutter client foundation.
+This isolated Flutter client currently runs the temporary playback-first test flow.
 
-## Current boundaries
+## Current implementation
+- Arabic-first search interface.
+- Calls only the new `shaghaf-discover-v2` Edge Function.
+- Displays normalized Wikimedia Commons results.
+- Plays direct MP4/WebM media through Android `video_player`.
+- Includes a seek bar so byte-range playback can be exercised.
+- Moderation, review queues and administrator approval are bypassed in this private test mode.
+- Client checks the canonical media host, landing-page host, MIME and license metadata.
 
-- Arabic-first shell and safe empty feed.
-- Provider-neutral source discovery contract in `lib/sources/source_contract.dart`.
-- A source adapter returns metadata candidates only. It does not return a trusted playable URL.
-- The trusted playable descriptor is accepted separately by `lib/media/playable_media.dart`.
-- Provider failures are isolated; malformed candidates are discarded.
-- No legacy search endpoint or legacy Supabase project is used by this V2 foundation.
-
-## Local verification
-
-Run from this directory with Flutter stable and Dart SDK 3.4 or later:
-
+## Configure
+Pass the separate V2 function URL and its public anon JWT key as Dart defines:
 ```sh
+flutter create --platforms=android --project-name shaghaf_app .
 flutter pub get
-dart format --output=none --set-exit-if-changed lib test
 flutter analyze --fatal-infos
 flutter test --reporter expanded
 ```
 
-## Not implemented yet
+For a release build, supply:
+```sh
+--dart-define=SHAGHAF_DISCOVER_URL=https://YOUR_V2_PROJECT.supabase.co/functions/v1/shaghaf-discover-v2
+--dart-define=SUPABASE_ANON_KEY=YOUR_V2_ANON_JWT_KEY
+```
 
-No live provider adapters, Supabase client, Edge Function, moderation UI,
-authentication, or video player is wired into this shell. Do not treat this
-foundation as a releasable APK.
+Never embed a service-role key. Do not use the legacy Supabase project credentials.
+
+## Not yet verified
+The Edge Function is not deployed, CI has not reported a run, Flutter analysis/tests have not been executed in this environment, and no APK or real-device playback test exists yet. This is not a public child-safe release.
