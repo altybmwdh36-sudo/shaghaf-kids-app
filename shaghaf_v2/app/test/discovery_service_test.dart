@@ -24,7 +24,7 @@ void main() {
     expect(
       () => DiscoveredVideo.fromJson({
         ...valid,
-        'playable_url': 'https://commons.wikimedia.org/wiki/File:Example.webm',
+        'playable_url': 'https://cdn.example.net/videos/example.webm',
       }),
       returnsNormally,
     );
