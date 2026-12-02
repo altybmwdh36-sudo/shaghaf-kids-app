@@ -675,9 +675,17 @@ class _ShaghafVideoPageState extends State<_ShaghafVideoPage> {
         return;
       }
 
-      final next = VideoPlayerController.networkUrl(uri!);
+      final isHls = uri!.path.toLowerCase().endsWith('.m3u8');
+      final next = VideoPlayerController.networkUrl(
+        uri,
+        httpHeaders: const <String, String>{
+          'User-Agent': 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Shaghaf/1.0',
+          'Accept': '*/*',
+        },
+        formatHint: isHls ? VideoFormat.hls : null,
+      );
       try {
-        await next.initialize().timeout(const Duration(seconds: 25));
+        await next.initialize().timeout(const Duration(seconds: 40));
         await next.setLooping(false);
         await next.setVolume(1.0);
         if (!mounted || !widget.isActive) {
